@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
+<rect width="1200" height="720" fill="#f4f6fb"/>
+<rect width="236" height="720" fill="#111827"/>
+<g transform="translate(20,18) scale(0.6250)"><defs><linearGradient id="boltBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#4f46e5"/><stop offset="55%" stop-color="#6366f1"/><stop offset="100%" stop-color="#8b5cf6"/></linearGradient></defs><rect width="64" height="64" rx="18" fill="url(#boltBg)"/><path d="M35.6 10.5 17 35.2c-.7.9-.1 2.2 1.1 2.2h11.1l-2.3 15.4c-.2 1.2 1.4 1.8 2.1.8l18.7-25.5c.6-.9 0-2.1-1.1-2.1H35.1l2.5-15.1c.2-1.2-1.4-1.8-2-.4Z" fill="#fff"/></g>
+<text x="72" y="43" fill="#ffffff" font-size="20" font-weight="800">Lyvo</text>
+<text x="72" y="58" fill="#8b95a7" font-size="10">Vendors Dashboard</text>
+<text x="24" y="104" fill="#6b7280" font-size="9" font-weight="700" letter-spacing="1.2">MAIN MENU</text>
+<g transform="translate(26,128) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></g>
+<text x="54" y="141" fill="#cbd5e1" font-size="12" font-weight="500">Dashboard</text>
+<rect x="12" y="158" width="212" height="36" rx="9" fill="rgba(99,102,241,.22)"/>
+<rect x="12" y="165" width="3" height="22" rx="1.5" fill="#818cf8"/>
+<g transform="translate(26,168) scale(0.6667)" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></g>
+<text x="54" y="181" fill="#ffffff" font-size="12" font-weight="600">Products</text>
+<g transform="translate(26,208) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9z"/><path d="M5 14v7h14v-7M10 21v-5h4v5"/></g>
+<text x="54" y="221" fill="#cbd5e1" font-size="12" font-weight="500">Vendors</text>
+<g transform="translate(26,248) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.3"/></g>
+<text x="54" y="261" fill="#cbd5e1" font-size="12" font-weight="500">Categories</text>
+<g transform="translate(26,288) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></g>
+<text x="54" y="301" fill="#cbd5e1" font-size="12" font-weight="500">Collections</text>
+<g transform="translate(26,328) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5M3 17l9 5 9-5"/></g>
+<text x="54" y="341" fill="#cbd5e1" font-size="12" font-weight="500">Parent Collections</text>
+<g transform="translate(26,368) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g>
+<text x="54" y="381" fill="#cbd5e1" font-size="12" font-weight="500">Import History</text>
+<g transform="translate(26,408) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 7a8 8 0 0 0-14-2L4 7M4 4v3h3M4 17a8 8 0 0 0 14 2l2-2M20 20v-3h-3"/></g>
+<text x="54" y="421" fill="#cbd5e1" font-size="12" font-weight="500">Sync</text>
+<text x="24" y="440" fill="#6b7280" font-size="9" font-weight="700" letter-spacing="1.2">SYSTEM</text>
+<g transform="translate(26,458) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M17 5.5a3 3 0 0 1 0 5.5M18 14a5 5 0 0 1 3 5v1"/></g>
+<text x="54" y="471" fill="#cbd5e1" font-size="12" font-weight="500">Users</text>
+<g transform="translate(26,498) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></g>
+<text x="54" y="511" fill="#cbd5e1" font-size="12" font-weight="500">Roles</text>
+<g transform="translate(26,538) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 4 2 5 2 5H4s2-1 2-5zM10 18a2 2 0 0 0 4 0"/></g>
+<text x="54" y="551" fill="#cbd5e1" font-size="12" font-weight="500">Notifications</text>
+<g transform="translate(26,578) scale(0.6667)" fill="none" stroke="#8b95a7" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></g>
+<text x="54" y="591" fill="#cbd5e1" font-size="12" font-weight="500">Settings</text>
+<line x1="16" y1="658" x2="220" y2="658" stroke="rgba(255,255,255,.08)"/>
+<circle cx="36" cy="686" r="15" fill="#4f46e5"/>
+<text x="36" y="691" fill="#fff" font-size="12" font-weight="700" text-anchor="middle">SA</text>
+<text x="60" y="682" fill="#e5e7eb" font-size="11" font-weight="600">Super Admin</text>
+<text x="60" y="696" fill="#8b95a7" font-size="9">super admin</text>
+<rect x="236" y="0" width="964" height="62" fill="#ffffff"/>
+<line x1="236" y1="62" x2="1200" y2="62" stroke="#e6e9f0"/>
+<text x="264" y="27" fill="#6b7280" font-size="10">Dashboard / Products</text>
+<text x="264" y="45" fill="#1e2432" font-size="15" font-weight="700">Products</text>
+<rect x="870" y="16" width="190" height="30" rx="8" fill="#f8fafc" stroke="#e6e9f0"/>
+<text x="884" y="35" fill="#9ca3af" font-size="11">Search...</text>
+<rect x="1074" y="16" width="54" height="30" rx="8" fill="#eef2ff"/>
+<text x="1101" y="35" fill="#4f46e5" font-size="11" font-weight="700" text-anchor="middle">EN / عربي</text>
+<g transform="translate(1144,21) scale(0.7500)" fill="none" stroke="#6b7280" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 4 2 5 2 5H4s2-1 2-5zM10 18a2 2 0 0 0 4 0"/></g>
+<circle cx="1178" cy="31" r="14" fill="#eef2ff"/>
+<text x="1178" y="35" fill="#4f46e5" font-size="10" font-weight="700" text-anchor="middle">SA</text>
+<text x="264" y="96" fill="#1e2432" font-size="17" font-weight="800">Products</text>
+<text x="264" y="114" fill="#6b7280" font-size="11">Translated catalog with SKU, pricing, stock thresholds and image management.</text>
+<rect x="824" y="82" width="120" height="32" rx="8" fill="#fff" stroke="#e6e9f0"/><text x="884.0" y="102" fill="#4f46e5" font-size="11" font-weight="600" text-anchor="middle">Import History</text>
+<rect x="954" y="82" width="100" height="32" rx="8" fill="#fff" stroke="#e6e9f0"/><text x="1004.0" y="102" fill="#4f46e5" font-size="11" font-weight="600" text-anchor="middle">Import CSV</text>
+<rect x="1064" y="82" width="100" height="32" rx="8" fill="#4f46e5"/><text x="1114.0" y="102" fill="#fff" font-size="11" font-weight="600" text-anchor="middle">+ Add Product</text>
+<rect x="264" y="134" width="212" height="104" rx="14" fill="#ffffff" stroke="#e6e9f0"/>
+<rect x="280" y="150" width="36" height="36" rx="10" fill="#eef2ff"/>
+<g transform="translate(290,160) scale(0.6667)" fill="none" stroke="#4f46e5" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></g>
+<text x="280" y="212" fill="#6b7280" font-size="11">Total Products</text>
+<text x="460" y="177" fill="#1e2432" font-size="24" font-weight="800" text-anchor="end">1,284</text>
+<text x="460" y="212" fill="#4f46e5" font-size="10" font-weight="600" text-anchor="end">All vendors</text>
+<rect x="490" y="134" width="212" height="104" rx="14" fill="#ffffff" stroke="#e6e9f0"/>
+<rect x="506" y="150" width="36" height="36" rx="10" fill="#ecfdf5"/>
+<g transform="translate(516,160) scale(0.6667)" fill="none" stroke="#10b981" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></g>
+<text x="506" y="212" fill="#6b7280" font-size="11">Active</text>
+<text x="686" y="177" fill="#1e2432" font-size="24" font-weight="800" text-anchor="end">1,201</text>
+<text x="686" y="212" fill="#10b981" font-size="10" font-weight="600" text-anchor="end">93.5% of catalog</text>
+<rect x="716" y="134" width="212" height="104" rx="14" fill="#ffffff" stroke="#e6e9f0"/>
+<rect x="732" y="150" width="36" height="36" rx="10" fill="#fffbeb"/>
+<g transform="translate(742,160) scale(0.6667)" fill="none" stroke="#f59e0b" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.3"/></g>
+<text x="732" y="212" fill="#6b7280" font-size="11">Low Stock</text>
+<text x="912" y="177" fill="#1e2432" font-size="24" font-weight="800" text-anchor="end">17</text>
+<text x="912" y="212" fill="#f59e0b" font-size="10" font-weight="600" text-anchor="end">Below threshold</text>
+<rect x="942" y="134" width="222" height="104" rx="14" fill="#ffffff" stroke="#e6e9f0"/>
+<rect x="958" y="150" width="36" height="36" rx="10" fill="#fef2f2"/>
+<g transform="translate(968,160) scale(0.6667)" fill="none" stroke="#ef4444" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></g>
+<text x="958" y="212" fill="#6b7280" font-size="11">Out of Stock</text>
+<text x="1148" y="177" fill="#1e2432" font-size="24" font-weight="800" text-anchor="end">66</text>
+<text x="1148" y="212" fill="#ef4444" font-size="10" font-weight="600" text-anchor="end">5.1% of catalog</text>
+<rect x="264" y="256" width="900" height="424" rx="14" fill="#ffffff" stroke="#e6e9f0"/>
+<text x="284" y="286" fill="#1e2432" font-size="13" font-weight="700">Catalog</text>
+<text x="284" y="304" fill="#6b7280" font-size="10">Filter by vendor, category, status or stock level</text>
+<rect x="280" y="306" width="868" height="360" rx="10" fill="#ffffff" stroke="#e6e9f0"/>
+<rect x="280" y="306" width="868" height="44" rx="10" fill="#f8fafc"/>
+<rect x="280" y="340" width="868" height="10" fill="#f8fafc"/>
+<text x="296" y="332" fill="#6b7280" font-size="10" font-weight="700">Product (EN / AR)</text>
+<text x="534" y="332" fill="#6b7280" font-size="10" font-weight="700">SKU</text>
+<text x="646" y="332" fill="#6b7280" font-size="10" font-weight="700">Vendor</text>
+<text x="788" y="332" fill="#6b7280" font-size="10" font-weight="700">Category</text>
+<text x="888" y="332" fill="#6b7280" font-size="10" font-weight="700">Price</text>
+<text x="968" y="332" fill="#6b7280" font-size="10" font-weight="700">Stock</text>
+<text x="1058" y="332" fill="#6b7280" font-size="10" font-weight="700">Status</text>
+<line x1="280" y1="350" x2="1148" y2="350" stroke="#e6e9f0"/>
+<line x1="280" y1="394" x2="1148" y2="394" stroke="#e6e9f0"/>
+<text x="296" y="376" fill="#1e2432" font-size="10.5">Wireless Headphones / سماعات</text>
+<text x="534" y="376" fill="#1e2432" font-size="10.5">NE-AUD-104</text>
+<text x="646" y="376" fill="#1e2432" font-size="10.5">Nova Electronics</text>
+<text x="788" y="376" fill="#1e2432" font-size="10.5">Audio</text>
+<text x="888" y="376" fill="#1e2432" font-size="10.5">$89.00</text>
+<text x="968" y="376" fill="#1e2432" font-size="10.5">142</text>
+<rect x="1058" y="360" width="78" height="22" rx="6" fill="#ecfdf5"/><text x="1097.0" y="375" fill="#047857" font-size="10" font-weight="600" text-anchor="middle">Active</text>
+<rect x="281" y="394" width="866" height="44" fill="#fafbfe"/>
+<line x1="280" y1="438" x2="1148" y2="438" stroke="#e6e9f0"/>
+<text x="296" y="420" fill="#1e2432" font-size="10.5">Ceramic Vase / مزهرية</text>
+<text x="534" y="420" fill="#1e2432" font-size="10.5">UH-HOM-221</text>
+<text x="646" y="420" fill="#1e2432" font-size="10.5">Urban Home</text>
+<text x="788" y="420" fill="#1e2432" font-size="10.5">Decor</text>
+<text x="888" y="420" fill="#1e2432" font-size="10.5">$34.50</text>
+<rect x="968" y="404" width="74" height="22" rx="6" fill="#fffbeb"/><text x="1005.0" y="419" fill="#b45309" font-size="10" font-weight="600" text-anchor="middle">Low Stock</text>
+<rect x="1058" y="404" width="78" height="22" rx="6" fill="#ecfdf5"/><text x="1097.0" y="419" fill="#047857" font-size="10" font-weight="600" text-anchor="middle">Active</text>
+<line x1="280" y1="482" x2="1148" y2="482" stroke="#e6e9f0"/>
+<text x="296" y="464" fill="#1e2432" font-size="10.5">Running Jacket / جاكيت</text>
+<text x="534" y="464" fill="#1e2432" font-size="10.5">MF-FAS-088</text>
+<text x="646" y="464" fill="#1e2432" font-size="10.5">Metro Fashion</text>
+<text x="788" y="464" fill="#1e2432" font-size="10.5">Apparel</text>
+<text x="888" y="464" fill="#1e2432" font-size="10.5">$64.00</text>
+<text x="968" y="464" fill="#1e2432" font-size="10.5">0</text>
+<rect x="1058" y="448" width="78" height="22" rx="6" fill="#fef2f2"/><text x="1097.0" y="463" fill="#b91c1c" font-size="10" font-weight="600" text-anchor="middle">Inactive</text>
+<rect x="281" y="482" width="866" height="44" fill="#fafbfe"/>
+<line x1="280" y1="526" x2="1148" y2="526" stroke="#e6e9f0"/>
+<text x="296" y="508" fill="#1e2432" font-size="10.5">Organic Coffee / قهوة</text>
+<text x="534" y="508" fill="#1e2432" font-size="10.5">GM-FOD-310</text>
+<text x="646" y="508" fill="#1e2432" font-size="10.5">Green Market</text>
+<text x="788" y="508" fill="#1e2432" font-size="10.5">Food</text>
+<text x="888" y="508" fill="#1e2432" font-size="10.5">$18.90</text>
+<text x="968" y="508" fill="#1e2432" font-size="10.5">520</text>
+<rect x="1058" y="492" width="78" height="22" rx="6" fill="#ecfdf5"/><text x="1097.0" y="507" fill="#047857" font-size="10" font-weight="600" text-anchor="middle">Active</text>
+<line x1="280" y1="570" x2="1148" y2="570" stroke="#e6e9f0"/>
+<text x="296" y="552" fill="#1e2432" font-size="10.5">USB-C Hub / هاب</text>
+<text x="534" y="552" fill="#1e2432" font-size="10.5">TB-ACC-017</text>
+<text x="646" y="552" fill="#1e2432" font-size="10.5">Tech Bridge</text>
+<text x="788" y="552" fill="#1e2432" font-size="10.5">Accessories</text>
+<text x="888" y="552" fill="#1e2432" font-size="10.5">$42.00</text>
+<text x="968" y="552" fill="#1e2432" font-size="10.5">8</text>
+<rect x="1058" y="536" width="78" height="22" rx="6" fill="#fffbeb"/><text x="1097.0" y="551" fill="#b45309" font-size="10" font-weight="600" text-anchor="middle">Low Stock</text>
+<rect x="281" y="570" width="866" height="44" fill="#fafbfe"/>
+<line x1="280" y1="614" x2="1148" y2="614" stroke="#e6e9f0"/>
+<text x="296" y="596" fill="#1e2432" font-size="10.5">Hydrating Serum / سيروم</text>
+<text x="534" y="596" fill="#1e2432" font-size="10.5">LC-BTY-045</text>
+<text x="646" y="596" fill="#1e2432" font-size="10.5">Luma Cosmetics</text>
+<text x="788" y="596" fill="#1e2432" font-size="10.5">Beauty</text>
+<text x="888" y="596" fill="#1e2432" font-size="10.5">$29.00</text>
+<text x="968" y="596" fill="#1e2432" font-size="10.5">230</text>
+<rect x="1058" y="580" width="78" height="22" rx="6" fill="#ecfdf5"/><text x="1097.0" y="595" fill="#047857" font-size="10" font-weight="600" text-anchor="middle">Active</text>
+<text x="296" y="640" fill="#1e2432" font-size="10.5">Standing Desk / مكتب</text>
+<text x="534" y="640" fill="#1e2432" font-size="10.5">DD-FUR-003</text>
+<text x="646" y="640" fill="#1e2432" font-size="10.5">Desk &amp; Detail</text>
+<text x="788" y="640" fill="#1e2432" font-size="10.5">Furniture</text>
+<text x="888" y="640" fill="#1e2432" font-size="10.5">$249.00</text>
+<text x="968" y="640" fill="#1e2432" font-size="10.5">35</text>
+<rect x="1058" y="624" width="78" height="22" rx="6" fill="#ecfdf5"/><text x="1097.0" y="639" fill="#047857" font-size="10" font-weight="600" text-anchor="middle">Active</text>
+</svg>

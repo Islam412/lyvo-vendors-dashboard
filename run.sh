@@ -4,6 +4,33 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
 
+# On a lerd-managed checkout, one command starts every service and worker and opens the site.
+if [ -f "$SCRIPT_DIR/.lerd.yaml" ] && command -v lerd >/dev/null 2>&1; then
+  echo "Lyvo Dashboard runner (lerd)"
+  echo "============================"
+  lerd start || exit $?
+  lerd queue:start || exit $?
+  lerd schedule:start || exit $?
+
+  APP_URL="$(sed -n 's/^APP_URL=//p' "$SCRIPT_DIR/.env" 2>/dev/null | head -n 1)"
+  APP_URL="${APP_URL:-http://lyvo-vendors-dashboard.test}"
+  SITE_URL="${APP_URL%/}/dashboard/login"
+  echo "  Login URL : $SITE_URL"
+
+  case "$*" in
+    *--no-browser*) ;;
+    *)
+      if command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$SITE_URL" >/dev/null 2>&1 &
+      elif command -v open >/dev/null 2>&1; then
+        open "$SITE_URL"
+      fi
+      echo "  Opened $SITE_URL in your browser."
+      ;;
+  esac
+  exit 0
+fi
+
 php_ok() {
   local bin="$1"
   [ -n "$bin" ] && [ -x "$bin" ] || return 1

@@ -4,16 +4,22 @@
  * Cross-platform development runner for Lyvo Dashboard.
  *
  * Starts every service needed by the project:
- *   1. Laravel web server (PHP built-in server)
- *   2. Queue worker (database queue, used by product imports)
- *   3. WebSocket server (beyondcode/laravel-websockets, used for live progress)
+ *   1. Composer dependencies, .env, APP_KEY, storage link
+ *   2. Database migrations and initial seed data (when the database is empty)
+ *   3. Laravel web server (PHP built-in server)
+ *   4. Queue worker (database queue, used by product imports)
+ *   5. WebSocket server (beyondcode/laravel-websockets, used for live progress)
+ *   6. Opens http://127.0.0.1:<port>/dashboard/login in the default browser
+ *
+ * Automatically detects a lerd-managed checkout (.lerd.yaml + DB_HOST=lerd-*)
+ * and delegates to `lerd start` + workers + browser instead of the built-in server.
  *
  * Works on Windows, macOS and Linux. Double-click launchers:
  *   - Windows : run.bat
  *   - macOS   : run.command
  *   - Linux   : run.desktop / run.sh
  *
- * CLI usage: php run.php [--port=8000] [--ws-port=6001] [--no-browser] [--no-migrate]
+ * CLI usage: php run.php [--port=8000] [--ws-port=6001] [--no-browser] [--no-migrate] [--no-seed]
  */
 
 use Symfony\Component\Process\Process;
@@ -31,6 +37,7 @@ $options = [
     'ws-port'      => null,
     'open-browser' => true,
     'migrate'      => true,
+    'seed'         => true,
 ];
 
 for ($i = 1; $i < count($argv); $i++) {
@@ -40,12 +47,14 @@ for ($i = 1; $i < count($argv); $i++) {
         $options['open-browser'] = false;
     } elseif ($arg === '--no-migrate') {
         $options['migrate'] = false;
+    } elseif ($arg === '--no-seed') {
+        $options['seed'] = false;
     } elseif (strpos($arg, '--port=') === 0) {
         $options['port'] = (int) substr($arg, 7);
     } elseif (strpos($arg, '--ws-port=') === 0) {
         $options['ws-port'] = (int) substr($arg, 10);
     } elseif ($arg === '--help' || $arg === '-h') {
-        echo 'Usage: php run.php [--port=8000] [--ws-port=6001] [--no-browser] [--no-migrate]' . PHP_EOL;
+        echo 'Usage: php run.php [--port=8000] [--ws-port=6001] [--no-browser] [--no-migrate] [--no-seed]' . PHP_EOL;
         exit(0);
     } else {
         fwrite(STDERR, 'Unknown option: ' . $arg . PHP_EOL);
@@ -199,6 +208,19 @@ function runBlocking(array $command, $label, $cwd)
     return (int) $process->getExitCode();
 }
 
+function captureCommand(array $command, $cwd)
+{
+    $process = new Process($command, $cwd, null, null, null);
+
+    try {
+        $process->run();
+    } catch (\Throwable $e) {
+        return null;
+    }
+
+    return $process->isSuccessful() ? trim($process->getOutput()) : null;
+}
+
 function consumeProcessOutput(array &$p)
 {
     if (!$p['process'] instanceof Process) {
@@ -309,15 +331,83 @@ function openBrowser($url)
 {
     if (DIRECTORY_SEPARATOR === '\\') {
         @exec('cmd /C start "" ' . escapeshellarg($url));
-    } elseif (PHP_OS_FAMILY === 'Darwin') {
-        @exec('open ' . escapeshellarg($url));
-    } else {
-        @exec('xdg-open ' . escapeshellarg($url) . ' > /dev/null 2>&1 &');
+
+        return;
     }
+
+    if (PHP_OS_FAMILY === 'Darwin') {
+        @exec('open ' . escapeshellarg($url));
+
+        return;
+    }
+
+    $openers = ['xdg-open', 'sensible-browser', 'firefox', 'chromium', 'chromium-browser', 'google-chrome'];
+
+    foreach ($openers as $opener) {
+        $path = @trim((string) @shell_exec('command -v ' . escapeshellarg($opener) . ' 2>/dev/null'));
+
+        if ($path === '') {
+            continue;
+        }
+
+        @exec(escapeshellarg($path) . ' ' . escapeshellarg($url) . ' > /dev/null 2>&1 &');
+
+        return;
+    }
+}
+
+function findLerdCommand()
+{
+    if (DIRECTORY_SEPARATOR === '\\') {
+        return null;
+    }
+
+    $path = @trim((string) @shell_exec('command -v lerd 2>/dev/null'));
+
+    return ($path !== '' && is_file($path)) ? $path : null;
+}
+
+function runLerdMode($root, $lerd, array $options)
+{
+    out('[lerd] Detected lerd-managed project. Starting all services and workers...');
+
+    $commands = [
+        [$lerd, 'start'],
+        [$lerd, 'queue:start'],
+        [$lerd, 'schedule:start'],
+    ];
+
+    foreach ($commands as $command) {
+        $code = runInherit($command, $root);
+
+        if ($code !== 0) {
+            exit(fail('[lerd] Command failed: ' . implode(' ', $command)));
+        }
+    }
+
+    $appUrl = rtrim(readEnvValue($root, 'APP_URL', 'http://lyvo-vendors-dashboard.test'), '/') . '/dashboard/login';
+    out('');
+    out('Lyvo Dashboard is ready: ' . $appUrl);
+
+    if ($options['open-browser']) {
+        openBrowser($appUrl);
+        out('[runner] Opened ' . $appUrl . ' in your browser.');
+    }
+
+    exit(0);
 }
 
 out('Lyvo Dashboard runner');
 out('======================');
+
+// 0) lerd-managed checkout: delegate to lerd (one command runs everything here too).
+$lerdBin = findLerdCommand();
+
+if ($lerdBin !== null
+    && is_file($root . DIRECTORY_SEPARATOR . '.lerd.yaml')
+    && strpos(readEnvValue($root, 'DB_HOST', ''), 'lerd-') === 0) {
+    runLerdMode($root, $lerdBin, $options);
+}
 
 // 1) Dependencies
 if (!is_file($root . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php')) {
@@ -330,6 +420,12 @@ if (!is_file($root . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'aut
 
     $command = array_merge($composer, ['install', '--no-interaction', '--prefer-dist']);
     $code = runInherit($command, $root);
+
+    if ($code !== 0 && version_compare(PHP_VERSION, '8.3.0', '>=')) {
+        out('[setup] Lock file targets PHP 8.1/8.2; retrying with --ignore-platform-req=php...');
+        $command = array_merge($composer, ['install', '--no-interaction', '--prefer-dist', '--ignore-platform-req=php']);
+        $code = runInherit($command, $root);
+    }
 
     if ($code !== 0 || !is_file($root . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php')) {
         exit(fail('[setup] Composer install failed. Fix the error above and try again.'));
@@ -389,6 +485,25 @@ if ($options['migrate']) {
 
     if ($code !== 0) {
         exit(fail('[db] Database connection failed or migration failed. Make sure MySQL is running and the DB_* values in .env are correct.'));
+    }
+
+    // Seed only on a fresh database so existing data is never duplicated.
+    if ($options['seed']) {
+        $userCount = captureCommand(
+            [$php, 'artisan', 'tinker', '--execute=echo \\DB::table(\'users\')->count();'],
+            $root
+        );
+
+        if ($userCount === '0') {
+            out('[db] Empty database detected, seeding roles, admin user and settings...');
+            $code = runBlocking([$php, 'artisan', 'db:seed', '--force', '--no-interaction'], 'db', $root);
+
+            if ($code !== 0) {
+                exit(fail('[db] Seeding failed. Run "php artisan db:seed" manually to see the error.'));
+            }
+
+            out('[db] Login: username "super" / password "super".');
+        }
     }
 }
 
@@ -504,6 +619,7 @@ if (DIRECTORY_SEPARATOR === '\\' && function_exists('sapi_windows_set_ctrl_handl
 }
 
 $url = 'http://127.0.0.1:' . $webPort;
+$appUrl = $url . '/dashboard/login';
 $wsUrl = 'ws://127.0.0.1:' . $wsPort;
 $browserOpened = !$options['open-browser'];
 $startedAt = time();
@@ -513,6 +629,7 @@ $exitCode = 0;
 out('');
 out('Lyvo Dashboard is starting...');
 out('  App URL     : ' . $url);
+out('  Login URL   : ' . $appUrl);
 out('  WebSockets  : ' . $wsUrl);
 out('  Queue       : database worker');
 out('  Web server  : PHP ' . PHP_VERSION . ' built-in server');
@@ -563,11 +680,11 @@ while ($running) {
 
     if (!$browserOpened && time() >= $startedAt + 1) {
         if (portIsOpen($webPort)) {
-            openBrowser($url);
+            openBrowser($appUrl);
             $browserOpened = true;
-            out('[runner] Opened ' . $url . ' in your browser.');
+            out('[runner] Opened ' . $appUrl . ' in your browser.');
         } elseif (time() > $browserDeadline) {
-            out('[runner] Warning: web server is not responding yet: ' . $url);
+            out('[runner] Warning: web server is not responding yet: ' . $appUrl);
             $browserOpened = true;
         }
     }
