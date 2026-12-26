@@ -12,6 +12,11 @@ if [ -f "$SCRIPT_DIR/.lerd.yaml" ] && command -v lerd >/dev/null 2>&1; then
   lerd queue:start || exit $?
   lerd schedule:start || exit $?
 
+  # Start the WebSockets worker if it is defined for this project.
+  if grep -q "websockets:" "$SCRIPT_DIR/.lerd.yaml" 2>/dev/null; then
+    lerd worker start websockets || exit $?
+  fi
+
   APP_URL="$(sed -n 's/^APP_URL=//p' "$SCRIPT_DIR/.env" 2>/dev/null | head -n 1)"
   APP_URL="${APP_URL:-http://lyvo-vendors-dashboard.test}"
   SITE_URL="${APP_URL%/}/dashboard/login"

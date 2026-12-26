@@ -4,3 +4,8 @@ services:
 workers:
   - queue
   - schedule
+custom_workers:
+  websockets:
+    label: WebSockets
+    command: php artisan websockets:serve --host=127.0.0.1 --port=6001
+    restart: on-failure
