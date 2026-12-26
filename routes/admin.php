@@ -10,6 +10,7 @@ use App\Http\Controllers\Dashboard\ParentCollectionController;
 use App\Http\Controllers\Dashboard\NotificationController;
 use App\Http\Controllers\Dashboard\ProductController;
 use App\Http\Controllers\Dashboard\ProductImportHistoryController;
+use App\Http\Controllers\Dashboard\ProductImageImportController;
 use App\Http\Controllers\Dashboard\ProfileController;
 use App\Http\Controllers\Dashboard\RoleController;
 use App\Http\Controllers\Dashboard\SettingController;
@@ -80,6 +81,7 @@ Route::group(
 
                 Route::group(['prefix' => 'categories', 'as'=>'categories.'],function(){
                     Route::get('/', [CategoryController::class, 'index'])->name('index');
+                    Route::get('/import', [CategoryController::class, 'importView'])->name('import');
                     Route::get('/create', [CategoryController::class, 'create'])->name('create');
                     Route::post('/create', [CategoryController::class, 'store'])->name('store');
                     Route::get('{id}/edit', [CategoryController::class, 'edit'])->name('edit');
@@ -89,6 +91,7 @@ Route::group(
 
                 Route::group(['prefix' => 'collections', 'as'=>'collections.'],function(){
                     Route::get('/', [CollectionController::class, 'index'])->name('index');
+                    Route::get('/import', [CollectionController::class, 'importView'])->name('import');
                     Route::get('/create', [CollectionController::class, 'create'])->name('create');
                     Route::post('/create', [CollectionController::class, 'store'])->name('store');
                     Route::get('{id}/edit', [CollectionController::class, 'edit'])->name('edit');
@@ -98,6 +101,7 @@ Route::group(
 
                 Route::group(['prefix' => 'parent-collections', 'as'=>'parent-collections.'],function(){
                     Route::get('/', [ParentCollectionController::class, 'index'])->name('index');
+                    Route::get('/import', [ParentCollectionController::class, 'importView'])->name('import');
                     Route::get('/create', [ParentCollectionController::class, 'create'])->name('create');
                     Route::post('/create', [ParentCollectionController::class, 'store'])->name('store');
                     Route::get('{id}/edit', [ParentCollectionController::class, 'edit'])->name('edit');
@@ -107,6 +111,9 @@ Route::group(
 
                 Route::group(['prefix' => 'sync', 'as' => 'sync.'], function () {
                     Route::get('/', [ExternalSyncController::class, 'index'])->name('index');
+                    Route::post('/taxonomy/categories', [ExternalSyncController::class, 'categoryImport'])->name('categories.import');
+                    Route::post('/taxonomy/parent-collections', [ExternalSyncController::class, 'parentCollectionImport'])->name('parent-collections.import');
+                    Route::post('/taxonomy/collections', [ExternalSyncController::class, 'collectionImport'])->name('collections.import');
                     Route::post('/vendors/preview', [ExternalSyncController::class, 'vendorPreview'])->name('vendors.preview');
                     Route::post('/vendors/import', [ExternalSyncController::class, 'vendorImport'])->name('vendors.import');
                     Route::post('/products/start', [ExternalSyncController::class, 'productsStart'])->name('products.start');
@@ -135,9 +142,14 @@ Route::group(
                     Route::get('/import/{id}/progress', [ProductController::class, 'importProgress'])->name('import.progress');
                     Route::post('/import', [ProductController::class, 'import'])->name('import.store');
                     Route::get('/import/template', [ProductController::class, 'importTemplate'])->name('import.template');
+                    Route::get('/external-upload/export', [ProductController::class, 'exportExternalUpload'])->name('external-upload.export');
+                    Route::post('/external-upload/complete', [ProductController::class, 'completeExternalUpload'])->name('external-upload.complete');
                     Route::get('/import-history', [ProductImportHistoryController::class, 'index'])->name('import.history.index');
                     Route::get('/import-history/{id}', [ProductImportHistoryController::class, 'show'])->name('import.history.show');
                     Route::post('/import-history/{id}/rollback', [ProductImportHistoryController::class, 'rollback'])->name('import.history.rollback');
+                    Route::get('/image-imports', [ProductImageImportController::class, 'index'])->name('image-imports.index');
+                    Route::post('/image-imports/retry', [ProductImageImportController::class, 'retry'])->name('image-imports.retry');
+                    Route::post('/image-imports/products/{id}/retry', [ProductImageImportController::class, 'retryProduct'])->name('image-imports.retry-product');
                     Route::get('/images', [ProductController::class, 'imageUploadView'])->name('images');
                     Route::post('/images', [ProductController::class, 'uploadImages'])->name('images.store');
                     Route::get('{id}/edit', [ProductController::class, 'edit'])->name('edit');
@@ -154,6 +166,8 @@ Route::group(
                 Route::group(['prefix' => 'settings', 'as'=>'settings.'],function(){
                     Route::get('/edit', [SettingController::class, 'edit'])->name('edit');
                     Route::post('/edit', [SettingController::class, 'update'])->name('update');
+                    Route::post('/system-tools/reset', [SettingController::class, 'resetSystem'])->name('system-tools.reset');
+                    Route::post('/system-tools/dummy-data', [SettingController::class, 'generateDummyData'])->name('system-tools.dummy-data');
                 });
 
                 Route::group(['prefix' => 'profile', 'as'=>'profile.'],function(){

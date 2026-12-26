@@ -95,28 +95,28 @@ class TaxonomyTest extends TestCase
             'ar'     => ['name' => 'أزياء'],
         ]);
 
-        $collection = Collection::create([
+        $parentCollection = ParentCollection::create([
             'category_id' => $category->id,
             'status'      => 1,
             'en'          => ['name' => 'Summer'],
             'ar'          => ['name' => 'صيف'],
         ]);
 
-        $first = ParentCollection::create([
-            'collection_id' => $collection->id,
-            'status'        => 1,
-            'en'            => ['name' => 'Summer Essentials'],
-            'ar'            => ['name' => 'أساسيات الصيف'],
+        $first = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'               => 1,
+            'en'                   => ['name' => 'Summer Essentials'],
+            'ar'                   => ['name' => 'أساسيات الصيف'],
         ]);
 
-        $second = ParentCollection::create([
-            'collection_id' => $collection->id,
-            'status'        => 1,
-            'en'            => ['name' => 'Beach Edit'],
-            'ar'            => ['name' => 'تشكيلة الشاطئ'],
+        $second = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'               => 1,
+            'en'                   => ['name' => 'Beach Edit'],
+            'ar'                   => ['name' => 'تشكيلة الشاطئ'],
         ]);
 
-        return [$category, $collection, $first, $second];
+        return [$category, $parentCollection, $first, $second];
     }
 
     public function test_admin_can_create_the_full_taxonomy_hierarchy()
@@ -139,35 +139,35 @@ class TaxonomyTest extends TestCase
         })->firstOrFail();
 
         $this->actingAs($admin, 'user')
-            ->post(route('dashboard.collections.store'), [
+            ->post(route('dashboard.parent-collections.store'), [
                 'category_id' => $category->id,
                 'en'          => ['name' => 'Phones'],
                 'ar'          => ['name' => 'هواتف'],
                 'status'      => 1,
             ])
-            ->assertRedirect(route('dashboard.collections.index'));
-
-        $this->assertDatabaseHas('collections', ['category_id' => $category->id]);
-        $this->assertDatabaseHas('collections_translations', ['locale' => 'en', 'name' => 'Phones']);
-
-        $collection = Collection::where('category_id', $category->id)->firstOrFail();
-
-        $this->actingAs($admin, 'user')
-            ->post(route('dashboard.parent-collections.store'), [
-                'collection_id' => $collection->id,
-                'en'            => ['name' => 'Latest Phones'],
-                'ar'            => ['name' => 'أحدث الهواتف'],
-                'status'        => 1,
-            ])
             ->assertRedirect(route('dashboard.parent-collections.index'));
 
-        $this->assertDatabaseHas('parent_collections', ['collection_id' => $collection->id]);
-        $this->assertDatabaseHas('parent_collections_translations', ['locale' => 'en', 'name' => 'Latest Phones']);
+        $this->assertDatabaseHas('parent_collections', ['category_id' => $category->id]);
+        $this->assertDatabaseHas('parent_collections_translations', ['locale' => 'en', 'name' => 'Phones']);
+
+        $parentCollection = ParentCollection::where('category_id', $category->id)->firstOrFail();
+
+        $this->actingAs($admin, 'user')
+            ->post(route('dashboard.collections.store'), [
+                'parent_collection_id' => $parentCollection->id,
+                'en'                   => ['name' => 'Latest Phones'],
+                'ar'                   => ['name' => 'أحدث الهواتف'],
+                'status'               => 1,
+            ])
+            ->assertRedirect(route('dashboard.collections.index'));
+
+        $this->assertDatabaseHas('collections', ['parent_collection_id' => $parentCollection->id]);
+        $this->assertDatabaseHas('collections_translations', ['locale' => 'en', 'name' => 'Latest Phones']);
 
         // The pages themselves render.
         $this->actingAs($admin, 'user')->get(route('dashboard.categories.index'))->assertOk()->assertSee('Electronics');
-        $this->actingAs($admin, 'user')->get(route('dashboard.collections.index'))->assertOk()->assertSee('Phones');
-        $this->actingAs($admin, 'user')->get(route('dashboard.parent-collections.index'))->assertOk()->assertSee('Latest Phones');
+        $this->actingAs($admin, 'user')->get(route('dashboard.parent-collections.index'))->assertOk()->assertSee('Phones');
+        $this->actingAs($admin, 'user')->get(route('dashboard.collections.index'))->assertOk()->assertSee('Latest Phones');
     }
 
     public function test_collection_and_parent_collection_require_a_valid_parent()
@@ -175,7 +175,7 @@ class TaxonomyTest extends TestCase
         $admin = $this->makeAdmin();
 
         $this->actingAs($admin, 'user')
-            ->post(route('dashboard.collections.store'), [
+            ->post(route('dashboard.parent-collections.store'), [
                 'category_id' => 999999,
                 'en'          => ['name' => 'Orphan'],
                 'ar'          => ['name' => 'يتيم'],
@@ -183,21 +183,21 @@ class TaxonomyTest extends TestCase
             ])
             ->assertSessionHasErrors('category_id');
 
-        $this->assertDatabaseMissing('collections', ['category_id' => 999999]);
+        $this->assertDatabaseMissing('parent_collections', ['category_id' => 999999]);
 
         $this->actingAs($admin, 'user')
-            ->post(route('dashboard.parent-collections.store'), [
-                'collection_id' => 999999,
-                'en'            => ['name' => 'Orphan'],
-                'ar'          => ['name' => 'يتيم'],
-                'status'        => 1,
+            ->post(route('dashboard.collections.store'), [
+                'parent_collection_id' => 999999,
+                'en'                   => ['name' => 'Orphan'],
+                'ar'                   => ['name' => 'يتيم'],
+                'status'               => 1,
             ])
-            ->assertSessionHasErrors('collection_id');
+            ->assertSessionHasErrors('parent_collection_id');
 
-        $this->assertDatabaseMissing('parent_collections', ['collection_id' => 999999]);
+        $this->assertDatabaseMissing('collections', ['parent_collection_id' => 999999]);
     }
 
-    public function test_product_can_be_attached_to_multiple_parent_collections()
+    public function test_product_can_be_attached_to_multiple_collections()
     {
         $admin = $this->makeAdmin();
         [, $vendor] = $this->makeVendor();
@@ -205,26 +205,26 @@ class TaxonomyTest extends TestCase
 
         $this->actingAs($admin, 'user')
             ->post(route('dashboard.products.store'), [
-                'vendor_id'          => $vendor->id,
-                'sku'                => 'TAX-001',
-                'title'              => 'Taxonomy product',
-                'description'        => 'A product in two parent collections',
-                'price'              => '25',
-                'quantity'           => '3',
-                'parent_collections' => [$first->id, $second->id],
+                'vendor_id'   => $vendor->id,
+                'sku'         => 'TAX-001',
+                'title'       => 'Taxonomy product',
+                'description' => 'A product in two collections',
+                'price'       => '25',
+                'quantity'    => '3',
+                'collections' => [$first->id, $second->id],
             ])
             ->assertRedirect(route('dashboard.products.index'));
 
         $product = Product::where('sku', 'TAX-001')->firstOrFail();
 
-        $this->assertCount(2, $product->parentCollections);
-        $this->assertDatabaseHas('parent_collection_product', [
-            'parent_collection_id' => $first->id,
-            'product_id'           => $product->id,
+        $this->assertCount(2, $product->collections);
+        $this->assertDatabaseHas('collection_product', [
+            'collection_id' => $first->id,
+            'product_id'    => $product->id,
         ]);
-        $this->assertDatabaseHas('parent_collection_product', [
-            'parent_collection_id' => $second->id,
-            'product_id'           => $product->id,
+        $this->assertDatabaseHas('collection_product', [
+            'collection_id' => $second->id,
+            'product_id'    => $product->id,
         ]);
 
         // The details page shows the full taxonomy path.
@@ -237,23 +237,23 @@ class TaxonomyTest extends TestCase
         // Updating the selection replaces the previous links.
         $this->actingAs($admin, 'user')
             ->post(route('dashboard.products.update', $product->id), [
-                'vendor_id'          => $vendor->id,
-                'sku'                => 'TAX-001',
-                'title'              => 'Taxonomy product',
-                'description'        => 'Now in one parent collection',
-                'price'              => '25',
-                'quantity'           => '3',
-                'parent_collections' => [$second->id],
+                'vendor_id'   => $vendor->id,
+                'sku'         => 'TAX-001',
+                'title'       => 'Taxonomy product',
+                'description' => 'Now in one collection',
+                'price'       => '25',
+                'quantity'    => '3',
+                'collections' => [$second->id],
             ])
             ->assertRedirect(route('dashboard.products.index'));
 
         $product->refresh();
 
-        $this->assertCount(1, $product->parentCollections);
-        $this->assertSame($second->id, $product->parentCollections->first()->id);
-        $this->assertDatabaseMissing('parent_collection_product', [
-            'parent_collection_id' => $first->id,
-            'product_id'           => $product->id,
+        $this->assertCount(1, $product->collections);
+        $this->assertSame($second->id, $product->collections->first()->id);
+        $this->assertDatabaseMissing('collection_product', [
+            'collection_id' => $first->id,
+            'product_id'    => $product->id,
         ]);
 
         // The edit form renders with the taxonomy select.
@@ -268,24 +268,24 @@ class TaxonomyTest extends TestCase
         (new \Database\Seeders\TaxonomySeeder())->run();
 
         $this->assertSame(6, Category::count());
-        $this->assertSame(15, Collection::count());
-        $this->assertSame(34, ParentCollection::count());
+        $this->assertSame(15, ParentCollection::count());
+        $this->assertSame(34, Collection::count());
 
         $this->assertDatabaseHas('categories_translations', ['locale' => 'en', 'name' => 'Beauty & Skin Care']);
         $this->assertDatabaseHas('categories_translations', ['locale' => 'ar', 'name' => 'الجمال والعناية بالبشرة']);
-        $this->assertDatabaseHas('collections_translations', ['locale' => 'en', 'name' => 'Face Care']);
-        $this->assertDatabaseHas('parent_collections_translations', ['locale' => 'en', 'name' => 'Serums']);
-        $this->assertDatabaseHas('parent_collections_translations', ['locale' => 'ar', 'name' => 'سيرومات الوجه']);
+        $this->assertDatabaseHas('parent_collections_translations', ['locale' => 'en', 'name' => 'Face Care']);
+        $this->assertDatabaseHas('collections_translations', ['locale' => 'en', 'name' => 'Serums']);
+        $this->assertDatabaseHas('collections_translations', ['locale' => 'ar', 'name' => 'سيرومات الوجه']);
 
-        // Parent collections are active so they are selectable on the product form.
-        $this->assertSame(0, ParentCollection::where('status', '!=', 1)->count());
+        // Collections are active so they are selectable on the product form.
+        $this->assertSame(0, Collection::where('status', '!=', 1)->count());
 
         // A second run must not duplicate anything.
         (new \Database\Seeders\TaxonomySeeder())->run();
 
         $this->assertSame(6, Category::count());
-        $this->assertSame(15, Collection::count());
-        $this->assertSame(34, ParentCollection::count());
+        $this->assertSame(15, ParentCollection::count());
+        $this->assertSame(34, Collection::count());
     }
 
     public function test_taxonomy_seeder_assigns_products_by_title_keywords()
@@ -310,20 +310,20 @@ class TaxonomyTest extends TestCase
 
         (new \Database\Seeders\TaxonomySeeder())->run();
 
-        $serumParents = $serum->fresh()->parentCollections()->with('translations')->get();
-        $this->assertCount(1, $serumParents);
-        $this->assertSame('Serums', $serumParents->first()->translate('en')->name);
-        $this->assertStringContainsString('Face Care', $serumParents->first()->getPath());
+        $serumCollections = $serum->fresh()->collections()->with('translations')->get();
+        $this->assertCount(1, $serumCollections);
+        $this->assertSame('Serums', $serumCollections->first()->translate('en')->name);
+        $this->assertStringContainsString('Face Care', $serumCollections->first()->getPath());
 
-        $oilParents = $massageOil->fresh()->parentCollections()->with('translations')->get();
-        $this->assertCount(1, $oilParents);
-        $this->assertSame('Body Oils', $oilParents->first()->translate('en')->name);
+        $oilCollections = $massageOil->fresh()->collections()->with('translations')->get();
+        $this->assertCount(1, $oilCollections);
+        $this->assertSame('Body Oils', $oilCollections->first()->translate('en')->name);
 
         // Re-running keeps a single link per product.
         (new \Database\Seeders\TaxonomySeeder())->run();
 
-        $this->assertSame(1, $serum->fresh()->parentCollections()->count());
-        $this->assertSame(1, $massageOil->fresh()->parentCollections()->count());
+        $this->assertSame(1, $serum->fresh()->collections()->count());
+        $this->assertSame(1, $massageOil->fresh()->collections()->count());
     }
 
     public function test_vendor_cannot_access_taxonomy_pages()
@@ -344,10 +344,10 @@ class TaxonomyTest extends TestCase
 
         $this->actingAs($vendorUser, 'user')
             ->post(route('dashboard.collections.store'), [
-                'category_id' => 1,
-                'en'          => ['name' => 'Nope'],
-                'ar'          => ['name' => 'لا'],
-                'status'      => 1,
+                'parent_collection_id' => 1,
+                'en'                   => ['name' => 'Nope'],
+                'ar'                   => ['name' => 'لا'],
+                'status'               => 1,
             ])
             ->assertStatus(403);
     }

@@ -171,6 +171,13 @@
         font-weight: 600;
         color: #6c757d;
     }
+    .product-upload-panel {
+        background: #fff8e6;
+        border: 1px solid #ffe3a3;
+        border-radius: 10px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+    }
     @media (max-width: 767.98px) {
         .product-detail-main {
             height: 280px;
@@ -242,9 +249,151 @@
                         <span class="product-detail-vendor">{{ $data->vendor->name }}</span>
                     @endif
 
+                    @php
+                        $imageImports = $data->imageImports ?? collect();
+                        $failedImageImports = $imageImports->where('status', \App\Models\ProductImageImport::STATUS_FAILED);
+                        $activeImageImports = $imageImports->whereIn('status', [
+                            \App\Models\ProductImageImport::STATUS_PENDING,
+                            \App\Models\ProductImageImport::STATUS_PROCESSING,
+                        ]);
+                        $canRetryImageImports = auth('user')->user()->has_any_permissions(['create-products', 'update-products']);
+                    @endphp
+                    @if (($failedImageImports->count() || $activeImageImports->count()))
+                        <div class="product-upload-panel mb-3" id="product-image-import-panel">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between">
+                                <div>
+                                    <strong>{{ trans('admin.Image imports') }}</strong>
+                                    @if ($failedImageImports->count())
+                                        <span class="badge badge-danger ml-1">
+                                            {{ trans('admin.Failed images') }} ({{ $failedImageImports->count() }})
+                                        </span>
+                                    @endif
+                                    @if ($activeImageImports->count())
+                                        <span class="badge badge-info ml-1">
+                                            <i class="fas fa-spinner fa-spin"></i>
+                                            {{ trans('admin.Pending images') }} ({{ $activeImageImports->count() }})
+                                        </span>
+                                    @endif
+                                </div>
+                                @if ($failedImageImports->count() && $canRetryImageImports)
+                                    <form method="POST" action="{{ route('dashboard.products.image-imports.retry-product', $data->id) }}" class="mt-2 mt-sm-0">
+                                        @csrf
+                                        <button type="submit" class="btn btn-sm btn-warning">
+                                            <i class="fas fa-rotate-right"></i> {{ trans('admin.Retry failed images') }}
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+
+                            @foreach ($imageImports as $imageImport)
+                                <div class="d-flex justify-content-between align-items-start border-top pt-2 mt-2" style="gap: 10px;">
+                                    <div class="small" style="min-width: 0;">
+                                        <div>
+                                            <span class="badge {{ $imageImport->isFailed() ? 'badge-danger' : ($imageImport->isCompleted() ? 'badge-success' : 'badge-info') }}">
+                                                {{ $imageImport->statusLabel() }}
+                                            </span>
+                                            @if ((int) $imageImport->position === 0)
+                                                <span class="badge badge-light border">{{ trans('admin.Main Image') }}</span>
+                                            @endif
+                                            @if ($imageImport->attempts)
+                                                <span class="text-muted">{{ trans('admin.Attempts') }}: {{ $imageImport->attempts }}</span>
+                                            @endif
+                                        </div>
+                                        <div class="text-muted text-break" dir="ltr">{{ \Illuminate\Support\Str::limit($imageImport->source_url, 90) }}</div>
+                                        @if ($imageImport->isFailed())
+                                            <div class="text-danger">{{ $imageImport->last_error ?: trans('admin.Image import failed') }}</div>
+                                        @elseif ($imageImport->isPending() && $imageImport->next_retry_at)
+                                            <div class="text-muted">{{ trans('admin.Next retry') }}: {{ $imageImport->next_retry_at->format('Y-m-d H:i') }}</div>
+                                        @endif
+                                    </div>
+                                    @if ($imageImport->isFailed() && $canRetryImageImports)
+                                        <form method="POST" action="{{ route('dashboard.products.image-imports.retry') }}" class="flex-shrink-0">
+                                            @csrf
+                                            <input type="hidden" name="ids[]" value="{{ $imageImport->id }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-warning" title="{{ trans('admin.Retry image') }}">
+                                                <i class="fas fa-rotate-right"></i>
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    @if ($data->isPendingExternalUpload())
+                        @php
+                            $uploadChangeLabels = $data->externalUploadChangeLabels();
+                        @endphp
+                        <div class="product-upload-panel" id="external-upload-panel">
+                            <div class="d-flex flex-wrap align-items-center justify-content-between">
+                                <div>
+                                    <strong>{{ trans('admin.Needs external upload') }}</strong>
+                                    <span class="badge {{ $data->isPendingExternalUploadCreate() ? 'badge-warning' : 'badge-info' }} ml-1">
+                                        {{ $data->isPendingExternalUploadCreate() ? trans('admin.New product') : trans('admin.Edited product') }}
+                                    </span>
+                                </div>
+                                <div class="mt-2 mt-sm-0">
+                                    <a href="{{ route('dashboard.products.external-upload.export', ['ids' => $data->id]) }}" class="btn btn-sm btn-outline-primary">
+                                        <i class="fas fa-file-export"></i> {{ trans('admin.Export product') }}
+                                    </a>
+                                    @if (!auth('user')->user()->isVendor() && auth('user')->user()->has_permission('update-products'))
+                                        <form method="POST" action="{{ route('dashboard.products.external-upload.complete') }}" class="d-inline">
+                                            @csrf
+                                            <input type="hidden" name="ids[]" value="{{ $data->id }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-success">
+                                                <i class="fas fa-check"></i> {{ trans('admin.Mark as uploaded') }}
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
+                            </div>
+
+                            @if ($data->isPendingExternalUploadCreate())
+                                <div class="small mt-2">{{ trans('admin.Product is new and needs to be uploaded in full.') }}</div>
+                            @elseif (count($uploadChangeLabels))
+                                <div class="small mt-2">
+                                    <strong>{{ trans('admin.Fields changed by vendor') }}:</strong>
+                                    {{ implode(', ', $uploadChangeLabels) }}
+                                </div>
+                            @endif
+
+                            @if ($data->external_upload_requested_at)
+                                <div class="small text-muted mt-1">
+                                    {{ trans('admin.Requested at') }}: {{ $data->external_upload_requested_at->format('Y-m-d H:i') }}
+                                </div>
+                            @endif
+                        </div>
+                    @elseif ($data->external_upload_completed_at)
+                        <div class="small text-muted mb-2">
+                            <i class="fas fa-check-circle text-success"></i>
+                            {{ trans('admin.Uploaded at') }}: {{ $data->external_upload_completed_at->format('Y-m-d H:i') }}
+                            @if ($data->externalUploadCompletedBy)
+                                / {{ trans('admin.Uploaded by') }}: {{ $data->externalUploadCompletedBy->name }}
+                            @endif
+                        </div>
+                    @endif
+
                     @if ($data->sku)
                         <div class="product-detail-sku mb-2">
                             <strong>{{ trans('admin.SKU') }}:</strong> <span dir="ltr">{{ $data->sku }}</span>
+                        </div>
+                    @endif
+
+                    @if ($data->external_id)
+                        <div class="mb-2">
+                            <strong>{{ trans('admin.External ID') }}:</strong> <span dir="ltr">{{ $data->external_id }}</span>
+                        </div>
+                    @endif
+
+                    @if ($data->external_sku)
+                        <div class="mb-2">
+                            <strong>{{ trans('admin.External SKU') }}:</strong> <span dir="ltr">{{ $data->external_sku }}</span>
+                        </div>
+                    @endif
+
+                    @if ($data->external_collection_id)
+                        <div class="mb-2">
+                            <strong>{{ trans('admin.External Collection ID') }}:</strong> <span dir="ltr">{{ $data->external_collection_id }}</span>
                         </div>
                     @endif
 
@@ -260,11 +409,11 @@
                         </div>
                     @endif
 
-                    @if ($data->parentCollections->count())
+                    @if ($data->collections->count())
                         <div class="mb-2">
-                            <strong>{{ trans('admin.Parent Collections') }}:</strong>
-                            @foreach ($data->parentCollections as $parentCollection)
-                                <span class="badge badge-light border">{{ $parentCollection->getPath() }}</span>
+                            <strong>{{ trans('admin.Collections') }}:</strong>
+                            @foreach ($data->collections as $collection)
+                                <span class="badge badge-light border">{{ $collection->getPath() }}</span>
                             @endforeach
                         </div>
                     @endif

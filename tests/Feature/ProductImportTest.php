@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\Category;
+use App\Models\Collection;
+use App\Models\ParentCollection;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\Setting;
@@ -486,7 +489,34 @@ class ProductImportTest extends TestCase
             ),
         ]);
 
-        (new \Database\Seeders\TaxonomySeeder())->run();
+        $category = Category::create([
+            'status' => 1,
+            'en'     => ['name' => 'Home'],
+            'ar'     => ['name' => 'Home AR'],
+        ]);
+
+        $parentCollection = ParentCollection::create([
+            'category_id' => $category->id,
+            'status'      => 1,
+            'en'          => ['name' => 'Decor'],
+            'ar'          => ['name' => 'Decor AR'],
+        ]);
+
+        Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'external_id'          => '13',
+            'status'               => 1,
+            'en'                   => ['name' => 'Lighting'],
+            'ar'                   => ['name' => 'Lighting AR'],
+        ]);
+
+        Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'external_id'          => '12',
+            'status'               => 1,
+            'en'                   => ['name' => 'Furniture'],
+            'ar'                   => ['name' => 'Furniture AR'],
+        ]);
 
         $admin = $this->makeAdmin();
         [, $vendor] = $this->makeVendor();
@@ -543,18 +573,24 @@ class ProductImportTest extends TestCase
         // SKU generated from productid, active status, exact collection link, image downloaded.
         $lamp = Product::where('sku', 'P-19')->firstOrFail();
         $this->assertSame('LED Desk Lamp', $lamp->title);
+        $this->assertSame('19', $lamp->external_id);
+        $this->assertNull($lamp->external_sku);
         $this->assertSame(1, $lamp->status);
         $this->assertSame('مصباح LED للمكتب', $lamp->translationFor('ar')->title);
-        $this->assertCount(1, $lamp->parentCollections);
-        $this->assertSame('Lighting', $lamp->parentCollections->first()->translate('en')->name);
+        $this->assertCount(1, $lamp->collections);
+        $this->assertSame('Lighting', $lamp->collections->first()->translate('en')->name);
+        $this->assertSame('13', $lamp->external_collection_id);
         $this->assertNotNull($lamp->images()->where('is_primary', true)->first());
 
-        // Inactive rows are imported with status 0 and keyword-mapped to Furniture.
+        // Inactive rows are imported with status 0 and linked by external collection id.
         $table = Product::where('sku', 'DEMO-TABLE-002')->firstOrFail();
+        $this->assertSame('18', $table->external_id);
+        $this->assertSame('DEMO-TABLE-002', $table->external_sku);
         $this->assertSame(0, $table->status);
         $this->assertFalse($table->isActive());
-        $this->assertCount(1, $table->parentCollections);
-        $this->assertSame('Furniture', $table->parentCollections->first()->translate('en')->name);
+        $this->assertCount(1, $table->collections);
+        $this->assertSame('Furniture', $table->collections->first()->translate('en')->name);
+        $this->assertSame('12', $table->external_collection_id);
     }
 
     public function test_product_status_is_saved_from_the_product_form()
@@ -713,6 +749,217 @@ class ProductImportTest extends TestCase
 
         $bad = Product::where('sku', 'VIDIMP-002')->firstOrFail();
         $this->assertCount(0, $bad->videos);
+    }
+
+    public function test_unmatched_collection_reference_warns_and_imports_product_without_linking()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        // A same-named collection without a matching external id must not be guessed.
+        $category = Category::create([
+            'status' => 1,
+            'en'     => ['name' => 'Home'],
+            'ar'     => ['name' => 'Home AR'],
+        ]);
+
+        $parentCollection = ParentCollection::create([
+            'category_id' => $category->id,
+            'status'      => 1,
+            'en'          => ['name' => 'Decor'],
+            'ar'          => ['name' => 'Decor AR'],
+        ]);
+
+        Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'               => 1,
+            'en'                   => ['name' => 'Mattresses'],
+            'ar'                   => ['name' => 'Mattresses AR'],
+        ]);
+
+        $response = $this->actingAs($admin, 'user')->postJson(route('dashboard.products.import.store'), [
+            'vendor_id' => $vendor->id,
+            'rows'      => [
+                [
+                    'sku'             => 'UNMATCHED-001',
+                    'title'           => 'Unmatched collection product',
+                    'price'           => '100',
+                    'quantity'        => '2',
+                    'collectionname'  => 'Mattresses',
+                    'refcollectionid' => 225,
+                ],
+            ],
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'created'  => 1,
+                'failed'   => 0,
+                'warnings' => [
+                    [
+                        'row' => 2,
+                    ],
+                ],
+            ]);
+
+        $product = Product::where('sku', 'UNMATCHED-001')->firstOrFail();
+        $this->assertSame('225', $product->external_collection_id);
+        $this->assertCount(0, $product->collections);
+        $this->assertSame(1, Collection::count());
+        $this->assertStringContainsString('225', $response->json('warnings.0.message'));
+    }
+
+    public function test_standard_import_persists_productid_as_external_id_and_updates_existing_link()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid' => 'ext-100',
+                        'sku'       => 'EXT-100',
+                        'title'     => 'First title',
+                        'price'     => '25',
+                        'quantity'  => '4',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 1, 'failed' => 0]);
+
+        $product = Product::where('sku', 'EXT-100')->firstOrFail();
+        $this->assertSame('ext-100', $product->external_id);
+        $this->assertSame('EXT-100', $product->external_sku);
+
+        // Re-importing the same external product updates it without duplication.
+        $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid' => 'ext-100',
+                        'sku'       => 'EXT-100',
+                        'title'     => 'Updated title',
+                        'price'     => '30',
+                        'quantity'  => '5',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 0, 'updated' => 1, 'failed' => 0]);
+
+        $this->assertSame(1, Product::count());
+        $product->refresh();
+        $this->assertSame('ext-100', $product->external_id);
+        $this->assertSame('EXT-100', $product->external_sku);
+        $this->assertSame('Updated title', $product->title);
+    }
+
+    public function test_standard_import_matches_by_external_id_and_updates_external_sku_without_changing_local_sku()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $product = $this->makeProduct($vendor, [
+            'sku'          => 'LYVO-LOCAL-001',
+            'title'        => 'Old title',
+            'external_id'  => 'ext-200',
+            'external_sku' => 'EXT-OLD-200',
+        ]);
+
+        $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid' => 'ext-200',
+                        'sku'       => 'EXT-NEW-200',
+                        'title'     => 'New title',
+                        'price'     => '40',
+                        'quantity'  => '6',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 0, 'updated' => 1, 'failed' => 0]);
+
+        $this->assertSame(1, Product::count());
+        $product->refresh();
+        $this->assertSame('ext-200', $product->external_id);
+        $this->assertSame('EXT-NEW-200', $product->external_sku);
+        $this->assertSame('LYVO-LOCAL-001', $product->sku);
+        $this->assertSame('New title', $product->title);
+    }
+
+    public function test_standard_import_rejects_an_external_sku_linked_to_another_product()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $owner = $this->makeProduct($vendor, [
+            'sku'          => 'OWNER-LOCAL-SKU',
+            'title'        => 'Owner product',
+            'external_id'  => 'owner-id',
+            'external_sku' => 'TAKEN-EXT-SKU',
+        ]);
+
+        $response = $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid' => 'new-id',
+                        'sku'       => 'TAKEN-EXT-SKU',
+                        'title'     => 'Another product',
+                        'price'     => '10',
+                        'quantity'  => '1',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 0, 'updated' => 0, 'failed' => 1]);
+
+        $this->assertStringContainsString('Product conflict', $response->json('errors.0.message'));
+        $this->assertSame(1, Product::count());
+        $owner->refresh();
+        $this->assertSame('owner-id', $owner->external_id);
+        $this->assertSame('TAKEN-EXT-SKU', $owner->external_sku);
+    }
+
+    public function test_standard_import_rejects_an_external_id_linked_to_another_product()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+        [, $otherVendor] = $this->makeVendor();
+
+        $this->makeProduct($otherVendor, [
+            'sku'         => 'OWNER-SKU',
+            'title'       => 'Owner product',
+            'external_id' => 'taken-id',
+        ]);
+
+        $response = $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid' => 'taken-id',
+                        'sku'       => 'OTHER-SKU',
+                        'title'     => 'Another product',
+                        'price'     => '10',
+                        'quantity'  => '1',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 0, 'updated' => 0, 'failed' => 1]);
+
+        $this->assertStringContainsString('Product conflict', $response->json('errors.0.message'));
+        $this->assertNull(Product::where('sku', 'OTHER-SKU')->first());
+        $this->assertSame('taken-id', Product::where('sku', 'OWNER-SKU')->value('external_id'));
     }
 
     public function test_import_template_is_downloadable()

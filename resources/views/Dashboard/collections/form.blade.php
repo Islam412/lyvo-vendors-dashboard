@@ -14,17 +14,24 @@
         @endforeach
 
         <div class="col-lg-6">
-            @include('components.form.select', [
-                'collection' => $categories,
-                'index' => 'id',
-                'select' => isset($data) ? $data->category_id : old('category_id'),
-                'name' => 'category_id',
-                'label' => trans('admin.Category'),
-                'class' => 'form-control select2',
-                'firstDisabled' => true,
-                'attribute' => 'required',
-                'display' => 'name',
-            ])
+            <div class="form-group">
+                <label>{{ trans('admin.Parent Collection') }}</label>
+                <select name="parent_collection_id" class="form-control select2" required style="width: 100%;">
+                    <option value="">{{ trans('admin.Select') }}</option>
+                    @foreach ($categories as $category)
+                        <optgroup label="{{ optional($category->translate(LaravelLocalization::getCurrentLocale()))->name ?? $category->name }}">
+                            @foreach ($category->parentCollections as $parentCollection)
+                                <option value="{{ $parentCollection->id }}" {{ (int) old('parent_collection_id', $data->parent_collection_id ?? 0) === $parentCollection->id ? 'selected' : '' }}>
+                                    {{ optional($parentCollection->translate(LaravelLocalization::getCurrentLocale()))->name ?? $parentCollection->name }}
+                                </option>
+                            @endforeach
+                        </optgroup>
+                    @endforeach
+                </select>
+                @error('parent_collection_id')
+                    <span class="invalid-feedback">{{ $message }}</span>
+                @enderror
+            </div>
         </div>
 
         <div class="col-lg-6">
@@ -37,6 +44,20 @@
                 @error('status')
                     <span class="invalid-feedback">{{ $message }}</span>
                 @enderror
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External ID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_id : '' }}" readonly>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External NUID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_nuid : '' }}" readonly>
             </div>
         </div>
     </div>

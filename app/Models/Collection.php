@@ -19,14 +19,14 @@ class Collection extends Model implements TranslatableContract
     protected $guarded = [];
 
     //relations
-    public function category()
+    public function parentCollection()
     {
-        return $this->belongsTo(Category::class);
+        return $this->belongsTo(ParentCollection::class);
     }
 
-    public function parentCollections()
+    public function products()
     {
-        return $this->hasMany(ParentCollection::class);
+        return $this->belongsToMany(Product::class, 'collection_product')->withTimestamps();
     }
 
     //scopes
@@ -47,11 +47,25 @@ class Collection extends Model implements TranslatableContract
     {
         $parts = [];
 
-        if ($this->relationLoaded('category') ? $this->category : $this->category()->first()) {
-            $category = $this->relationLoaded('category') ? $this->category : $this->category()->first();
-            $categoryName = $category->translate(app()->getLocale())->name ?? $category->name;
-            if ($categoryName) {
-                $parts[] = $categoryName;
+        $parentCollection = $this->relationLoaded('parentCollection')
+            ? $this->parentCollection
+            : $this->parentCollection()->first();
+
+        if ($parentCollection) {
+            $category = $parentCollection->relationLoaded('category')
+                ? $parentCollection->category
+                : $parentCollection->category()->first();
+
+            if ($category) {
+                $categoryName = $category->translate(app()->getLocale())->name ?? $category->name;
+                if ($categoryName) {
+                    $parts[] = $categoryName;
+                }
+            }
+
+            $parentName = $parentCollection->translate(app()->getLocale())->name ?? $parentCollection->name;
+            if ($parentName) {
+                $parts[] = $parentName;
             }
         }
 

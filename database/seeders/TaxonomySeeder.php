@@ -12,9 +12,9 @@ use Illuminate\Support\Str;
 class TaxonomySeeder extends Seeder
 {
     /**
-     * Seed the product taxonomy: Category -> Collection -> Parent Collection
+     * Seed the product taxonomy: Category -> Parent Collection -> Collection
      * (with EN/AR names), then attach existing products to the matching
-     * parent collections by title keywords.
+     * collections by title keywords.
      *
      * Idempotent: existing rows are reused by their English name, and product
      * links are added without detaching previous ones. Statuses of existing
@@ -24,25 +24,25 @@ class TaxonomySeeder extends Seeder
      */
     public function run()
     {
-        $parentCollectionsByName = [];
+        $collectionsByName = [];
 
         foreach ($this->taxonomy() as $categoryData) {
             $category = $this->findOrCreateCategory($categoryData);
 
-            foreach ($categoryData['collections'] as $collectionData) {
-                $collection = $this->findOrCreateCollection($category, $collectionData);
+            foreach ($categoryData['collections'] as $parentCollectionData) {
+                $parentCollection = $this->findOrCreateParentCollection($category, $parentCollectionData);
 
-                foreach ($collectionData['parents'] as $parentData) {
-                    $parent = $this->findOrCreateParentCollection($collection, $parentData);
-                    $parentCollectionsByName[$parentData['en']] = $parent;
+                foreach ($parentCollectionData['parents'] as $collectionData) {
+                    $collection = $this->findOrCreateCollection($parentCollection, $collectionData);
+                    $collectionsByName[$collectionData['en']] = $collection;
                 }
             }
         }
 
-        $assigned = $this->assignProductsToParentCollections($parentCollectionsByName);
+        $assigned = $this->assignProductsToCollections($collectionsByName);
 
         if ($this->command) {
-            $this->command->info('Taxonomy seeded. Products assigned to parent collections: ' . $assigned);
+            $this->command->info('Taxonomy seeded. Products assigned to collections: ' . $assigned);
         }
     }
 
@@ -157,13 +157,13 @@ class TaxonomySeeder extends Seeder
         ]);
     }
 
-    private function findOrCreateCollection(Category $category, array $data)
+    private function findOrCreateParentCollection(Category $category, array $data)
     {
-        return Collection::where('category_id', $category->id)
+        return ParentCollection::where('category_id', $category->id)
             ->whereHas('translations', function ($query) use ($data) {
                 $query->where('locale', 'en')->where('name', $data['en']);
             })
-            ->first() ?: Collection::create([
+            ->first() ?: ParentCollection::create([
                 'category_id' => $category->id,
                 'status'      => 1,
                 'en'          => ['name' => $data['en']],
@@ -171,25 +171,25 @@ class TaxonomySeeder extends Seeder
             ]);
     }
 
-    private function findOrCreateParentCollection(Collection $collection, array $data)
+    private function findOrCreateCollection(ParentCollection $parentCollection, array $data)
     {
-        return ParentCollection::where('collection_id', $collection->id)
+        return Collection::where('parent_collection_id', $parentCollection->id)
             ->whereHas('translations', function ($query) use ($data) {
                 $query->where('locale', 'en')->where('name', $data['en']);
             })
-            ->first() ?: ParentCollection::create([
-                'collection_id' => $collection->id,
-                'status'        => 1,
-                'en'            => ['name' => $data['en']],
-                'ar'            => ['name' => $data['ar']],
+            ->first() ?: Collection::create([
+                'parent_collection_id' => $parentCollection->id,
+                'status'               => 1,
+                'en'                   => ['name' => $data['en']],
+                'ar'                   => ['name' => $data['ar']],
             ]);
     }
 
     /**
-     * Attach products to parent collections by matching title keywords.
+     * Attach products to collections by matching title keywords.
      * Rules are ordered from the most specific to the most general.
      */
-    private function assignProductsToParentCollections(array $parentCollectionsByName)
+    private function assignProductsToCollections(array $collectionsByName)
     {
         $rules = [
             [['brush'], ['Makeup Brushes']],
@@ -215,9 +215,9 @@ class TaxonomySeeder extends Seeder
 
         foreach (Product::all() as $product) {
             $title = Str::lower((string) $product->title);
-            $parentIds = [];
+            $collectionIds = [];
 
-            foreach ($rules as [$keywords, $parentNames]) {
+            foreach ($rules as [$keywords, $collectionNames]) {
                 $matched = false;
 
                 foreach ($keywords as $keyword) {
@@ -228,17 +228,17 @@ class TaxonomySeeder extends Seeder
                 }
 
                 if ($matched) {
-                    foreach ($parentNames as $parentName) {
-                        if (isset($parentCollectionsByName[$parentName])) {
-                            $parentIds[] = $parentCollectionsByName[$parentName]->id;
+                    foreach ($collectionNames as $collectionName) {
+                        if (isset($collectionsByName[$collectionName])) {
+                            $collectionIds[] = $collectionsByName[$collectionName]->id;
                         }
                     }
                     break;
                 }
             }
 
-            if ($parentIds) {
-                $product->parentCollections()->syncWithoutDetaching(array_unique($parentIds));
+            if ($collectionIds) {
+                $product->collections()->syncWithoutDetaching(array_unique($collectionIds));
                 $assigned++;
             }
         }

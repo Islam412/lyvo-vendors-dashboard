@@ -23,13 +23,13 @@ class ProductImageNaming
      * When $replacePath is provided, that exact path may be reused (useful when
      * an existing primary image is being replaced during an import).
      */
-    public static function path(?string $sku, ?string $extension, ?string $replacePath = null): string
+    public static function path(?string $sku, ?string $extension, ?string $replacePath = null, int $startIndex = 0): string
     {
         $base = self::baseName($sku);
         $extension = self::normalizeExtension($extension);
         $disk = Storage::disk('public');
 
-        $index = 0;
+        $index = max(0, $startIndex);
 
         do {
             $name = $base . ($index === 0 ? '' : '_' . $index) . '.' . $extension;

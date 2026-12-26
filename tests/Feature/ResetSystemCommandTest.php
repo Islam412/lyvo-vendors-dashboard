@@ -171,21 +171,21 @@ class ResetSystemCommandTest extends TestCase
             'ar'     => ['name' => 'Fashion AR'],
         ]);
 
-        $collection = Collection::create([
+        $parentCollection = ParentCollection::create([
             'category_id' => $category->id,
             'status'      => 1,
             'en'          => ['name' => 'Summer'],
             'ar'          => ['name' => 'Summer AR'],
         ]);
 
-        $parentCollection = ParentCollection::create([
-            'collection_id' => $collection->id,
-            'status'        => 1,
-            'en'            => ['name' => 'Essentials'],
-            'ar'            => ['name' => 'Essentials AR'],
+        $collection = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'               => 1,
+            'en'                   => ['name' => 'Essentials'],
+            'ar'                   => ['name' => 'Essentials AR'],
         ]);
 
-        $parentCollection->products()->attach($product->id);
+        $collection->products()->attach($product->id);
 
         DB::table('activity_log')->insert([
             'subject_id'   => $product->id,
@@ -245,11 +245,11 @@ class ResetSystemCommandTest extends TestCase
             'product_images',
             'product_imports',
             'product_import_items',
-            'parent_collection_product',
-            'parent_collections_translations',
-            'parent_collections',
+            'collection_product',
             'collections_translations',
             'collections',
+            'parent_collections_translations',
+            'parent_collections',
             'categories_translations',
             'categories',
             'activity_log',

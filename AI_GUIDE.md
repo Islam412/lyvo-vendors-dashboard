@@ -113,6 +113,15 @@ When adding an appearance option:
 4. Add validation/persistence in `SettingController`.
 5. Test saving, reloading dashboard, and reloading the login page in both locales.
 
+## System Tools (Selective Reset & Dummy Data)
+`Dashboard/settings/edit.blade.php` contains a `#system-tools` card (shown only when the user has `update-settings`) with two server-backed tools:
+- **Selective reset**: choose one or more data groups (`products`, `taxonomy`, `vendors`, `imports`, `activity`, `users`), type `RESET`, then confirm. Handled by `App\Services\SystemResetService` via `POST /dashboard/settings/system-tools/reset` (`dashboard.settings.system-tools.reset`).
+- **Dummy / demo data**: generates the built-in dataset (5 vendors with login users, 40 products with local placeholder images, and the taxonomy tree) via `App\Services\DummyDataService`; the optional `replace_existing` flag wipes all selectable groups first. Handled by `POST /dashboard/settings/system-tools/dummy-data` (`dashboard.settings.system-tools.dummy-data`).
+- Both actions require `update-settings`. Superadmin accounts (flag `super=1` or `superadmin` role), the current user, settings, roles, permissions and superadmin tokens/media are always preserved. Reset aborts when no superadmin exists.
+- CLI equivalent: `php artisan system:reset` keeps the same wipe-all behavior while supporting `--only=`, `--keep=`, `--dry-run` and `--force`.
+- Group metadata/labels live in `SystemResetService::groups()` and `resources/lang/{en,ar}/admin.php` under `system_tools`; last-operation summaries are flashed as `system_tool_report`.
+- `DummyDataService` runs `MultivendorSeeder(false)` (local GD placeholder images, no remote picsum downloads) followed by `TaxonomySeeder`; `MultivendorSeeder` keeps its default `downloadRemoteImages = true` for CLI seeding.
+
 ## Footer & Credits
 `resources/views/Dashboard/includes/footer.blade.php` contains:
 - Brand mark/name, tagline and copyright `© Lyvo`.
@@ -121,6 +130,17 @@ When adding an appearance option:
   - Eng. Islam Hamdy -> `https://islam-portfolio-phi.vercel.app/`
   - Eng. Ahmed Elsayed -> `https://github.com/AhmedElsayed271`
   (Arabic labels live in the lang files.)
+
+## Import & External Sync Rules
+- Taxonomy import order is `category.xlsx` -> `categories`, `parentcollection.xlsx` -> `parent_collections`, `collection.xlsx` -> `collections`. Each row stores `external_id` and `external_nuid`; re-imports update names, status and parent by `external_id`.
+- Taxonomy external IDs are read-only in CRUD forms and changed only by import. Rows with missing/unknown parents are skipped with per-row errors; taxonomy rows are never auto-created or matched by name.
+- Each taxonomy section (Categories, Parent Collections, Collections) has its own import page and index import button (`/dashboard/{categories,parent-collections,collections}/import`) guarded by the section `create-*` permission and posting to the matching `/dashboard/sync/taxonomy/*` endpoint.
+- Product import and external product sync store `refcollectionid` in `products.external_collection_id` and link the leaf `collections` row by `external_id` only. Unmatched references add a warning and import the product without linking; do not reintroduce name/keyword guessing.
+- Standard product import persists the sheet `productid` in `products.external_id` and the sheet `sku` in `products.external_sku` (same as external product sync); it matches existing products by `external_id` first, then SKU, and keeps Lyvo's own `sku` stable on linked products. Vendor import stores `vendorid` in `vendors.external_id`. Identifier conflicts fail the row instead of overwriting another product's link.
+- External sync endpoints live in `ExternalSyncController` (`/dashboard/sync/taxonomy/*`, `/vendors/*`, `/products/start`) and the sync UI is `resources/views/Dashboard/sync/index.blade.php`.
+- Vendor changes are tracked for manual external upload in `products.external_upload_*` via `ProductExternalUploadService`: vendor-created products are `external_upload_action = create`; vendor edits/imports/image uploads are `update` with changed field keys stored in `external_upload_changes` (no-op edits are not flagged). Admin product changes are not flagged.
+- Admin products index filters by `external_upload=create|update|pending`, shows badges/change details, exports pending or selected products as the external template XLSX (`dashboard.products.external-upload.export`), and can mark products uploaded (`dashboard.products.external-upload.complete`, admin + `update-products` only). Inbound external product sync clears pending tracking automatically; later vendor edits flag the product again as an update.
+- Product import image downloads are asynchronous for Standard and External product imports (the manual `Upload product images` page stays synchronous/separate). Each URL from `image_url` / `MainImageLink`, extra image columns (`image_url_2`, `image_2`, `gallery_image_*` ...) or comma/semicolon/newline separated values is tracked in `product_image_imports` and downloaded by `DownloadProductImageJob` via `ProductImageImportService` with the existing public-URL, 4 MB and jpeg/png/gif/bmp/webp rules. Automatic retries run after 1m, 5m, 15m, 1h and 6h (6 attempts total), then the record becomes `failed`; manual retry resets attempts and re-dispatches. URL position 0 replaces the primary image when it succeeds, later URLs become gallery images, and out-of-order completions demote a same-import primary instead of deleting it. Completed downloads refresh `product_import_changes.after_hash` so import rollback is not falsely blocked. Follow-up page: `dashboard.products.image-imports.index` (`/dashboard/products/image-imports`, `read-products` to view; `create-products`/`update-products` to retry, vendor-scoped). Product index/show expose pending/failed indicators, per-image/product retry actions, `image_import=pending|failed` and `missing=failed_image` filters.
 
 ## Verification Checklist
 - `php -l` on changed PHP files (including both lang files).

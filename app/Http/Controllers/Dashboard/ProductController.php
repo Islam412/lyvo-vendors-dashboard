@@ -16,6 +16,7 @@ use App\Services\ActivityLogsService;
 use App\Services\AdminNotificationService;
 use App\Services\ProductImageNaming;
 use App\Services\ProductImageRenamer;
+use App\Services\ProductExternalUploadService;
 use App\Services\ProductImageUploadService;
 use App\Services\ProductImportService;
 use App\Services\SimpleXlsx;
@@ -29,6 +30,7 @@ class ProductController extends Controller
     protected $ActivityLogsService;
     protected $AdminNotificationService;
     protected $ProductImportService;
+    protected $ProductExternalUploadService;
     protected $ProductImageUploadService;
     protected $ProductImageRenamer;
 
@@ -37,17 +39,19 @@ class ProductController extends Controller
         AdminNotificationService $AdminNotificationService,
         ProductImportService $ProductImportService,
         ProductImageUploadService $ProductImageUploadService,
-        ProductImageRenamer $ProductImageRenamer
+        ProductImageRenamer $ProductImageRenamer,
+        ProductExternalUploadService $ProductExternalUploadService
     ) {
         $this->ActivityLogsService = $ActivityLogsService;
         $this->AdminNotificationService = $AdminNotificationService;
         $this->ProductImportService = $ProductImportService;
+        $this->ProductExternalUploadService = $ProductExternalUploadService;
         $this->ProductImageUploadService = $ProductImageUploadService;
         $this->ProductImageRenamer = $ProductImageRenamer;
 
-        $this->middleware('permissionMiddleware:read-products')->only(['index', 'show']);
+        $this->middleware('permissionMiddleware:read-products')->only(['index', 'show', 'exportExternalUpload']);
         $this->middleware('permissionMiddleware:create-products')->only(['create', 'store', 'importView', 'import', 'importStart', 'importProgress', 'importTemplate']);
-        $this->middleware('permissionMiddleware:update-products')->only(['edit', 'update']);
+        $this->middleware('permissionMiddleware:update-products')->only(['edit', 'update', 'completeExternalUpload']);
         $this->middleware('permissionMiddleware:delete-products')->only('destroy');
     }
 
@@ -55,8 +59,19 @@ class ProductController extends Controller
     {
         $user = auth('user')->user();
 
-        $query = Product::with(['vendor', 'images', 'translations', 'parentCollections.collection.category']);
+        $query = Product::with(['vendor', 'images', 'translations', 'collections.parentCollection.category']);
         $query->withCount('videos');
+        $query->withCount([
+            'imageImports as pending_image_imports_count' => function ($imageImports) {
+                $imageImports->whereIn('status', [
+                    \App\Models\ProductImageImport::STATUS_PENDING,
+                    \App\Models\ProductImageImport::STATUS_PROCESSING,
+                ]);
+            },
+            'imageImports as failed_image_imports_count' => function ($imageImports) {
+                $imageImports->where('status', \App\Models\ProductImageImport::STATUS_FAILED);
+            },
+        ]);
 
         if ($user->isVendor()) {
             $query->forVendor($user->vendor->id);
@@ -109,15 +124,48 @@ class ProductController extends Controller
                 case 'price':
                     $query->where('price', '<=', 0);
                     break;
+                case 'failed_image':
+                    $query->hasFailedImageImports();
+                    break;
+            }
+        }
+
+        if ($request->filled('image_import')) {
+            switch ((string) $request->image_import) {
+                case 'pending':
+                    $query->hasPendingImageImports();
+                    break;
+                case 'failed':
+                    $query->hasFailedImageImports();
+                    break;
             }
         }
 
         $statsQuery = clone $query;
         $stats = [
-            'all'    => (clone $statsQuery)->count(),
-            'active' => (clone $statsQuery)->where('status', Product::STATUS_ACTIVE)->count(),
-            'draft'  => (clone $statsQuery)->where('status', Product::STATUS_INACTIVE)->count(),
+            'all'            => (clone $statsQuery)->count(),
+            'active'         => (clone $statsQuery)->where('status', Product::STATUS_ACTIVE)->count(),
+            'draft'          => (clone $statsQuery)->where('status', Product::STATUS_INACTIVE)->count(),
+            'pending_upload' => (clone $statsQuery)->pendingExternalUpload()->count(),
+            'pending_create' => (clone $statsQuery)->externalUploadCreate()->count(),
+            'pending_update' => (clone $statsQuery)->externalUploadUpdate()->count(),
+            'image_import_failed' => (clone $statsQuery)->hasFailedImageImports()->count(),
+            'image_import_pending' => (clone $statsQuery)->hasPendingImageImports()->count(),
         ];
+
+        if ($request->filled('external_upload')) {
+            switch ((string) $request->external_upload) {
+                case 'pending':
+                    $query->pendingExternalUpload();
+                    break;
+                case 'create':
+                    $query->externalUploadCreate();
+                    break;
+                case 'update':
+                    $query->externalUploadUpdate();
+                    break;
+            }
+        }
 
         if ($request->filled('status') && in_array((string) $request->status, ['0', '1'], true)) {
             $query->where('status', (int) $request->status);
@@ -136,7 +184,17 @@ class ProductController extends Controller
 
     public function show($id)
     {
-        $product = Product::with(['vendor', 'images', 'translations', 'videos', 'parentCollections.collection.category'])->findOrFail($id);
+        $product = Product::with([
+            'vendor',
+            'images',
+            'translations',
+            'videos',
+            'collections.parentCollection.category',
+            'externalUploadCompletedBy',
+            'imageImports' => function ($imageImports) {
+                $imageImports->orderBy('position')->orderBy('id');
+            },
+        ])->findOrFail($id);
 
         $this->authorizeOwnership($product);
 
@@ -179,9 +237,18 @@ class ProductController extends Controller
             ]);
 
             $this->syncTranslations($product, $request);
-            $this->syncParentCollections($product, $request);
+            $this->syncCollections($product, $request);
             $this->syncVideos($product, $request);
             $this->syncImages($product, $request);
+
+            if ($user->isVendor()) {
+                $this->ProductExternalUploadService->markPending(
+                    $product,
+                    ProductExternalUploadService::ACTION_CREATE,
+                    [],
+                    $user
+                );
+            }
 
             return $product;
         });
@@ -418,7 +485,7 @@ class ProductController extends Controller
 
     public function edit($id)
     {
-        $product = Product::with(['images', 'translations', 'parentCollections'])->findOrFail($id);
+        $product = Product::with(['images', 'translations', 'collections'])->findOrFail($id);
 
         $this->authorizeOwnership($product);
 
@@ -444,6 +511,7 @@ class ProductController extends Controller
             $watchedFields = ['title', 'sku', 'price', 'quantity'];
             $before = $product->only($watchedFields);
             $previousSku = $product->sku;
+            $uploadBefore = $user->isVendor() ? $this->vendorUploadSnapshot($product) : null;
 
             $product->sku         = $request->sku;
             $product->title       = $request->title;
@@ -486,7 +554,7 @@ class ProductController extends Controller
             $product->save();
 
             $this->syncTranslations($product, $request);
-            $this->syncParentCollections($product, $request);
+            $this->syncCollections($product, $request);
             $this->syncVideos($product, $request);
 
             // Keep the changes from this save; syncImages() performs another save.
@@ -502,6 +570,19 @@ class ProductController extends Controller
             }
 
             $this->syncImages($product, $request);
+
+            if ($user->isVendor() && $uploadBefore !== null) {
+                $changes = $this->vendorUploadChanges($product, $uploadBefore);
+
+                if (!empty($changes)) {
+                    $this->ProductExternalUploadService->markPending(
+                        $product,
+                        $this->ProductExternalUploadService->resolveVendorAction($product),
+                        $changes,
+                        $user
+                    );
+                }
+            }
 
             return $product;
         });
@@ -530,6 +611,224 @@ class ProductController extends Controller
     }
 
     /**
+     * Export pending products (or explicitly selected products) as an XLSX file
+     * matching the external system products sheet columns.
+     */
+    public function exportExternalUpload(Request $request)
+    {
+        $user = auth('user')->user();
+
+        $query = Product::with(['vendor', 'translations', 'collections', 'images', 'primaryImage']);
+
+        if ($user->isVendor()) {
+            $query->forVendor($user->vendor->id);
+        } elseif ($request->filled('vendor_id')) {
+            $query->where('vendor_id', $request->vendor_id);
+        }
+
+        if ($request->filled('ids')) {
+            $ids = $request->input('ids');
+            $ids = is_array($ids) ? $ids : explode(',', (string) $ids);
+            $ids = array_values(array_filter(array_map('intval', $ids)));
+            $query->whereIn('id', $ids ?: [0]);
+        } else {
+            $query->pendingExternalUpload();
+
+            if ($request->filled('external_upload')) {
+                if ((string) $request->external_upload === 'create') {
+                    $query->where('external_upload_action', Product::EXTERNAL_UPLOAD_ACTION_CREATE);
+                } elseif ((string) $request->external_upload === 'update') {
+                    $query->where('external_upload_action', Product::EXTERNAL_UPLOAD_ACTION_UPDATE);
+                }
+            }
+
+            if ($request->filled('title')) {
+                $search = '%' . $request->title . '%';
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('title', 'like', $search)
+                        ->orWhereHas('translations', function ($translations) use ($search) {
+                            $translations->where('title', 'like', $search);
+                        });
+                });
+            }
+
+            if ($request->filled('sku')) {
+                $query->where('sku', 'like', '%' . $request->sku . '%');
+            }
+
+            if ($request->quantity_min !== null && $request->quantity_min !== '') {
+                $query->where('quantity', '>=', (int) $request->quantity_min);
+            }
+
+            if ($request->quantity_max !== null && $request->quantity_max !== '') {
+                $query->where('quantity', '<=', (int) $request->quantity_max);
+            }
+
+            if ($request->filled('missing')) {
+                switch ($request->missing) {
+                    case 'image':
+                        $query->where(function ($sub) {
+                            $sub->whereNull('image')->orWhere('image', '');
+                        })->whereDoesntHave('images');
+                        break;
+                    case 'translation':
+                        $query->whereDoesntHave('translations', function ($sub) {
+                            $sub->where('locale', 'ar')
+                                ->whereNotNull('title')
+                                ->where('title', '<>', '');
+                        });
+                        break;
+                    case 'sku':
+                        $query->where(function ($sub) {
+                            $sub->whereNull('sku')->orWhere('sku', '');
+                        });
+                        break;
+                    case 'price':
+                        $query->where('price', '<=', 0);
+                        break;
+                }
+            }
+        }
+
+        $rows = $this->ProductExternalUploadService->exportRows($query->orderBy('id')->get());
+        $content = SimpleXlsx::build('Sheet1', $rows);
+        $filename = 'external_upload_' . now()->format('Ymd_His') . '.xlsx';
+
+        return response($content, 200, [
+            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Length'      => strlen($content),
+        ]);
+    }
+
+    /**
+     * Mark selected products as uploaded to the external system (admin only).
+     */
+    public function completeExternalUpload(Request $request)
+    {
+        $user = auth('user')->user();
+
+        if ($user->isVendor()) {
+            abort(403);
+        }
+
+        $request->validate([
+            'ids'   => 'required|array|min:1',
+            'ids.*' => 'integer|exists:products,id',
+        ]);
+
+        $count = $this->ProductExternalUploadService->markCompletedMany(
+            array_map('intval', (array) $request->input('ids', [])),
+            $user
+        );
+
+        return redirect()->back()->with(
+            'success',
+            trans('admin.Marked :count products as uploaded to the external system.', ['count' => $count])
+        );
+    }
+
+    /**
+     * Capture the fields a vendor edit can affect so we can flag only real changes.
+     */
+    private function vendorUploadSnapshot(Product $product): array
+    {
+        $translation = $product->translations()->where('locale', 'ar')->first();
+
+        return [
+            'fields' => $product->only([
+                'sku', 'title', 'description', 'price', 'quantity', 'status',
+                'customer', 'type', 'sale_status', 'variants', 'currency', 'sort_index',
+            ]),
+            'title_ar'       => $translation ? (string) $translation->title : '',
+            'description_ar' => $translation ? (string) $translation->description : '',
+            'collections'    => $product->collections()->pluck('collections.id')
+                ->map(function ($id) { return (int) $id; })
+                ->sort()
+                ->values()
+                ->all(),
+            'images' => $product->images()->orderBy('sort_order')->orderBy('id')
+                ->get(['id', 'path', 'is_primary', 'sort_order'])
+                ->map(function ($image) {
+                    return [(int) $image->id, (string) $image->path, (int) $image->is_primary, (int) $image->sort_order];
+                })
+                ->all(),
+            'videos' => $product->videos()->orderBy('sort_order')->orderBy('id')
+                ->get(['url', 'title'])
+                ->map(function ($video) {
+                    return [(string) $video->url, (string) $video->title];
+                })
+                ->all(),
+        ];
+    }
+
+    /**
+     * Compare a vendor edit against the snapshot and return changed field keys.
+     *
+     * @return array<int, string>
+     */
+    private function vendorUploadChanges(Product $product, array $before): array
+    {
+        $normalize = function ($value) {
+            return trim((string) ($value ?? ''));
+        };
+
+        $changes = [];
+
+        foreach ($before['fields'] as $field => $value) {
+            if ($normalize($value) !== $normalize($product->{$field})) {
+                $changes[] = $field;
+            }
+        }
+
+        $translation = $product->translations()->where('locale', 'ar')->first();
+        $afterTitleAr = $translation ? (string) $translation->title : '';
+        $afterDescriptionAr = $translation ? (string) $translation->description : '';
+
+        if ($normalize($before['title_ar']) !== $normalize($afterTitleAr)) {
+            $changes[] = 'title_ar';
+        }
+
+        if ($normalize($before['description_ar']) !== $normalize($afterDescriptionAr)) {
+            $changes[] = 'description_ar';
+        }
+
+        $collections = $product->collections()->pluck('collections.id')
+            ->map(function ($id) { return (int) $id; })
+            ->sort()
+            ->values()
+            ->all();
+
+        if ($collections !== $before['collections']) {
+            $changes[] = 'collections';
+        }
+
+        $images = $product->images()->orderBy('sort_order')->orderBy('id')
+            ->get(['id', 'path', 'is_primary', 'sort_order'])
+            ->map(function ($image) {
+                return [(int) $image->id, (string) $image->path, (int) $image->is_primary, (int) $image->sort_order];
+            })
+            ->all();
+
+        if ($images !== $before['images']) {
+            $changes[] = 'images';
+        }
+
+        $videos = $product->videos()->orderBy('sort_order')->orderBy('id')
+            ->get(['url', 'title'])
+            ->map(function ($video) {
+                return [(string) $video->url, (string) $video->title];
+            })
+            ->all();
+
+        if ($videos !== $before['videos']) {
+            $changes[] = 'videos';
+        }
+
+        return array_values(array_unique($changes));
+    }
+
+    /**
      * Make sure a vendor can only touch his own products.
      */
     private function authorizeOwnership($product)
@@ -542,25 +841,25 @@ class ProductController extends Controller
     }
 
     /**
-     * Active taxonomy (Category -> Collection -> Parent Collection) used by
-     * the product form's parent-collections select.
+     * Active taxonomy (Category -> Parent Collection -> Collection) used by
+     * the product form's collections select.
      */
     private function taxonomyCategories()
     {
         return Category::active()
-            ->with(['collections' => function ($collections) {
-                $collections->active()
-                    ->with(['parentCollections' => function ($parentCollections) {
-                        $parentCollections->active()->orderBy('id');
+            ->with(['parentCollections' => function ($parentCollections) {
+                $parentCollections->active()
+                    ->with(['collections' => function ($collections) {
+                        $collections->active()->orderBy('id');
                     }])
                     ->orderBy('id');
             }])
             ->orderBy('id')
             ->get()
             ->filter(function ($category) {
-                return $category->collections
-                    ->filter(function ($collection) {
-                        return $collection->parentCollections->isNotEmpty();
+                return $category->parentCollections
+                    ->filter(function ($parentCollection) {
+                        return $parentCollection->collections->isNotEmpty();
                     })
                     ->isNotEmpty();
             })
@@ -568,14 +867,15 @@ class ProductController extends Controller
     }
 
     /**
-     * Attach the selected parent collections to the product (many-to-many).
+     * Attach the selected collections to the product (many-to-many).
      */
-    private function syncParentCollections(Product $product, Request $request)
+    private function syncCollections(Product $product, Request $request)
     {
-        $ids = array_values(array_unique(array_map('intval', (array) $request->input('parent_collections', []))));
+        $ids = array_values(array_unique(array_map('intval', (array) $request->input('collections', []))));
 
-        $product->parentCollections()->sync(array_filter($ids));
+        $product->collections()->sync(array_filter($ids));
     }
+
 
     /**
      * Replace the product videos with the submitted YouTube/Vimeo links.

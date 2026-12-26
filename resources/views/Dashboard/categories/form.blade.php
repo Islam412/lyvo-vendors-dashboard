@@ -25,5 +25,19 @@
                 @enderror
             </div>
         </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External ID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_id : '' }}" readonly>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External NUID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_nuid : '' }}" readonly>
+            </div>
+        </div>
     </div>
 </div>

@@ -53,7 +53,7 @@
                                 <div class="form-group">
                                     <label for="site_name">{{ trans('admin.Site name') }}</label>
                                     <input type="text" class="form-control" name="site_name" id="site_name"
-                                        value="{{ old('site_name', isset($data) ? $data->site_name : '') }}" required>
+                                        value="{{ old('site_name', isset($data) ? $data->site_name : '') }}" >
                                     @error('site_name')
                                         <span class="invalid-feedback">{{ $message }}</span>
                                     @enderror
@@ -326,11 +326,272 @@
                 </div>
             </div>
         </form>
+
+        @if ($canManageSystem)
+            @php
+                $toolReport = session('system_tool_report');
+                $labelFor = function ($key) {
+                    $translationKey = 'admin.system_tools.labels.' . $key;
+                    return \Illuminate\Support\Facades\Lang::has($translationKey)
+                        ? trans($translationKey)
+                        : ucfirst(str_replace('_', ' ', (string) $key));
+                };
+            @endphp
+
+            <div class="card system-tools-card" id="system-tools">
+                <div class="card-header">
+                    <span class="card-head-icon tone-danger-bg"><i class="fas fa-shield-halved"></i></span>
+                    <div class="grow">
+                        <h3 class="card-title">{{ trans('admin.system_tools.title') }}</h3>
+                        <div class="card-subtitle">{{ trans('admin.system_tools.subtitle') }}</div>
+                    </div>
+                </div>
+
+                <div class="card-body">
+                    @if (is_array($toolReport))
+                        <div class="system-report">
+                            <div class="system-report-head">
+                                <span class="card-head-icon {{ $toolReport['type'] === 'dummy' ? 'tone-success-bg' : 'tone-danger-bg' }}">
+                                    <i class="fas {{ $toolReport['type'] === 'dummy' ? 'fa-wand-magic-sparkles' : 'fa-broom' }}"></i>
+                                </span>
+                                <strong>{{ trans('admin.system_tools.report_title') }}</strong>
+                            </div>
+                            @php
+                                $reportRows = $toolReport['type'] === 'dummy'
+                                    ? (array) ($toolReport['created'] ?? [])
+                                    : (array) ($toolReport['tables'] ?? []);
+                                $reportPrefix = $toolReport['type'] === 'dummy'
+                                    ? 'admin.system_tools.report_created'
+                                    : 'admin.system_tools.report_deleted';
+                                $reportFiles = (array) ($toolReport['files'] ?? []);
+                            @endphp
+
+                            <div class="system-report-section">
+                                <span class="system-report-label">{{ trans($reportPrefix) }}</span>
+                                <div class="system-report-chips">
+                                    @forelse ($reportRows as $key => $count)
+                                        <span class="report-chip">
+                                            <strong>{{ number_format((int) $count) }}</strong> {{ $labelFor($key) }}
+                                        </span>
+                                    @empty
+                                        <span class="system-report-empty">{{ trans('admin.system_tools.report_empty') }}</span>
+                                    @endforelse
+                                </div>
+                            </div>
+
+                            @if ($reportFiles)
+                                <div class="system-report-section">
+                                    <span class="system-report-label">{{ trans('admin.system_tools.report_files') }}</span>
+                                    <div class="system-report-chips">
+                                        @foreach ($reportFiles as $key => $count)
+                                            <span class="report-chip">
+                                                <strong>{{ number_format((int) $count) }}</strong> {{ $labelFor($key) }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
+                    <div class="system-tools-grid">
+                        <div class="system-tool-panel system-reset-panel">
+                            <div class="tool-panel-head">
+                                <span class="card-head-icon tone-warning-bg"><i class="fas fa-broom"></i></span>
+                                <div>
+                                    <h4>{{ trans('admin.system_tools.reset_title') }}</h4>
+                                    <p>{{ trans('admin.system_tools.reset_subtitle') }}</p>
+                                </div>
+                            </div>
+
+                            <form method="post" action="{{ route('dashboard.settings.system-tools.reset') }}" id="systemResetForm">
+                                @csrf
+
+                                <div class="reset-group-grid" role="group" aria-label="{{ trans('admin.system_tools.groups_label') }}">
+                                    @foreach ($systemResetGroups as $key => $group)
+                                        <label class="reset-group-option">
+                                            <input type="checkbox" name="groups[]" value="{{ $key }}" 
+                                                @checked(in_array($key, (array) old('groups', []), true))>
+                                            <span class="reset-group-check" aria-hidden="true"><i class="fas fa-check"></i></span>
+                                            <span class="reset-group-icon {{ $group['tone'] }}"><i class="{{ $group['icon'] }}"></i></span>
+                                            <span class="reset-group-text">
+                                                <span class="reset-group-title">{{ $group['label'] }}</span>
+                                                <span class="reset-group-desc">{{ $group['description'] }}</span>
+                                            </span>
+                                            <span class="reset-group-count" title="{{ trans('admin.system_tools.report_rows') }}">
+                                                {{ number_format((int) ($systemResetStats[$key] ?? 0)) }}
+                                            </span>
+                                        </label>
+                                    @endforeach
+                                </div>
+
+                                <div class="system-confirm-row">
+                                    <div class="form-group mb-0">
+                                        <label for="confirm_reset">{{ trans('admin.system_tools.confirm_label') }}</label>
+                                        <input type="text" class="form-control" name="confirm_reset" id="confirm_reset"
+                                            placeholder="{{ trans('admin.system_tools.confirm_placeholder') }}"
+                                            autocomplete="off" autocapitalize="characters" spellcheck="false" >
+                                        <div class="form-hint">{{ trans('admin.system_tools.confirm_help') }}</div>
+                                    </div>
+                                    <button type="submit" class="btn btn-danger">
+                                        <span class="spinner" aria-hidden="true"></span>
+                                        <i class="fas fa-triangle-exclamation"></i>
+                                        <span class="btn-label">{{ trans('admin.system_tools.reset_button') }}</span>
+                                    </button>
+                                </div>
+
+                                <div class="system-keep-note">
+                                    <i class="fas fa-lock"></i>
+                                    <span>{{ trans('admin.system_tools.superadmin_keep') }}</span>
+                                </div>
+                            </form>
+                        </div>
+
+                        <div class="system-tool-panel system-dummy-panel">
+                            <div class="tool-panel-head">
+                                <span class="card-head-icon tone-success-bg"><i class="fas fa-wand-magic-sparkles"></i></span>
+                                <div>
+                                    <h4>{{ trans('admin.system_tools.dummy.title') }}</h4>
+                                    <p>{{ trans('admin.system_tools.dummy.subtitle') }}</p>
+                                </div>
+                            </div>
+
+                            <form method="post" action="{{ route('dashboard.settings.system-tools.dummy-data') }}" id="dummyDataForm">
+                                @csrf
+
+                                <p class="dummy-dataset">
+                                    <i class="fas fa-cubes"></i>
+                                    <span>{{ trans('admin.system_tools.dummy.dataset') }}</span>
+                                </p>
+
+                                <div class="dummy-current">
+                                    <span class="system-report-label">{{ trans('admin.system_tools.current_data') }}</span>
+                                    <div class="system-report-chips">
+                                        @foreach ($dummyDataCounts as $key => $count)
+                                            <span class="report-chip">
+                                                <strong>{{ number_format((int) $count) }}</strong> {{ $labelFor($key) }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                </div>
+
+                                <label class="dummy-replace-option">
+                                    <input type="checkbox" name="replace_existing" value="1" id="replaceExisting"
+                                        @checked(old('replace_existing'))>
+                                    <span class="dummy-replace-check" aria-hidden="true"><i class="fas fa-check"></i></span>
+                                    <span class="dummy-replace-text">
+                                        <strong>{{ trans('admin.system_tools.dummy.replace_label') }}</strong>
+                                        <span>{{ trans('admin.system_tools.dummy.replace_help') }}</span>
+                                    </span>
+                                </label>
+
+                                <button type="submit" class="btn btn-primary w-100">
+                                    <span class="spinner" aria-hidden="true"></span>
+                                    <i class="fas fa-wand-magic-sparkles"></i>
+                                    <span class="btn-label">{{ trans('admin.system_tools.dummy.button') }}</span>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     </section>
 @endsection
 
 @section('script')
+    @php
+        $systemToolsI18n = [
+            'groupsRequired' => trans('admin.system_tools.groups_required'),
+            'resetTitle'     => trans('admin.system_tools.reset_confirm_title'),
+            'resetText'      => trans('admin.system_tools.reset_confirm_text'),
+            'resetConfirm'   => trans('admin.system_tools.reset_confirm_ok'),
+            'dummyTitle'     => trans('admin.system_tools.dummy.confirm_title'),
+            'dummyText'      => trans('admin.system_tools.dummy.confirm_text'),
+            'dummyConfirm'   => trans('admin.system_tools.dummy.confirm_ok'),
+            'cancel'         => trans('admin.system_tools.dummy.cancel'),
+            'isRtl'          => app()->getLocale() === 'ar',
+        ];
+    @endphp
     <script>
         window.LYVO_APPEARANCE_CONFIG = @json($appearanceConfig);
+        window.LYVO_SYSTEM_TOOLS_I18N = @json($systemToolsI18n);
+    </script>
+    <script>
+        (function () {
+            var resetForm = document.getElementById('systemResetForm');
+            var dummyForm = document.getElementById('dummyDataForm');
+            if (!resetForm && !dummyForm) return;
+
+            var i18n = window.LYVO_SYSTEM_TOOLS_I18N || {};
+
+            function submitNatively(form) {
+                var btn = form.querySelector('button[type="submit"]');
+                if (btn) {
+                    btn.classList.add('is-loading');
+                    btn.setAttribute('aria-busy', 'true');
+                }
+                HTMLFormElement.prototype.submit.call(form);
+            }
+
+            function askAndSubmit(form, config) {
+                if (window.Swal) {
+                    window.Swal.fire({
+                        title: config.title,
+                        text: config.text,
+                        icon: 'warning',
+                        showCancelButton: true,
+                        confirmButtonText: config.confirm,
+                        cancelButtonText: i18n.cancel || 'Cancel',
+                        confirmButtonColor: '#dc2626',
+                        cancelButtonColor: '#64748b',
+                        reverseButtons: !!i18n.isRtl,
+                        focusCancel: true,
+                        customClass: { popup: 'system-tools-confirm' }
+                    }).then(function (result) {
+                        if (result.isConfirmed) submitNatively(form);
+                    });
+                } else if (window.confirm(config.title + '\n\n' + config.text)) {
+                    submitNatively(form);
+                }
+            }
+
+            // Capture phase runs before the generic loading handler in theme.js,
+            // so cancelled submissions never leave a button stuck in loading state.
+            document.addEventListener('submit', function (event) {
+                if (event.target === resetForm) {
+                    var selected = resetForm.querySelectorAll('input[name="groups[]"]:checked');
+                    if (!selected.length) {
+                        event.preventDefault();
+                        event.stopImmediatePropagation();
+                        return;
+                    }
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+
+                    var labels = Array.prototype.map.call(selected, function (input) {
+                        var title = input.closest('.reset-group-option').querySelector('.reset-group-title');
+                        return title ? title.textContent.trim() : input.value;
+                    });
+
+                    askAndSubmit(resetForm, {
+                        title: i18n.resetTitle,
+                        text: i18n.resetText + ' ' + labels.join(i18n.isRtl ? '، ' : ', '),
+                        confirm: i18n.resetConfirm
+                    });
+                } else if (event.target === dummyForm) {
+                    var replace = dummyForm.querySelector('#replaceExisting');
+                    if (!replace || !replace.checked) return;
+                    event.preventDefault();
+                    event.stopImmediatePropagation();
+
+                    askAndSubmit(dummyForm, {
+                        title: i18n.dummyTitle,
+                        text: i18n.dummyText,
+                        confirm: i18n.dummyConfirm
+                    });
+                }
+            }, true);
+        })();
     </script>
 @endsection

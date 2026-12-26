@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Events\ProductImportProgress;
+use App\Jobs\DownloadProductImageJob;
 use App\Jobs\ProcessProductImportChunk;
 use App\Models\Category;
 use App\Models\Collection;
 use App\Models\ParentCollection;
 use App\Models\Permission;
 use App\Models\Product;
+use App\Models\ProductImageImport;
 use App\Models\ProductImport;
 use App\Models\ProductImportChange;
 use App\Models\Setting;
@@ -127,31 +129,34 @@ class ProductImportRollbackTest extends TestCase
 
     private function makeHierarchy()
     {
+        $secondExternalId = 'ext-second';
+
         $category = Category::create([
             'status' => 1,
             'en'     => ['name' => 'Home'],
-            'ar'     => ['name' => 'المنزل'],
+            'ar'     => ['name' => 'Home AR'],
         ]);
 
-        $collection = Collection::create([
+        $parentCollection = ParentCollection::create([
             'category_id' => $category->id,
             'status'      => 1,
             'en'          => ['name' => 'Decor'],
-            'ar'          => ['name' => 'ديكور'],
+            'ar'          => ['name' => 'Decor AR'],
         ]);
 
-        $first = ParentCollection::create([
-            'collection_id' => $collection->id,
-            'status'        => 1,
-            'en'            => ['name' => 'First'],
-            'ar'            => ['name' => 'الأول'],
+        $first = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'               => 1,
+            'en'                   => ['name' => 'First'],
+            'ar'                   => ['name' => 'First AR'],
         ]);
 
-        $second = ParentCollection::create([
-            'collection_id' => $collection->id,
-            'status'        => 1,
-            'en'            => ['name' => 'Second'],
-            'ar'            => ['name' => 'الثاني'],
+        $second = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'external_id'          => $secondExternalId,
+            'status'               => 1,
+            'en'                   => ['name' => 'Second'],
+            'ar'                   => ['name' => 'Second AR'],
         ]);
 
         return [$first, $second];
@@ -215,7 +220,7 @@ class ProductImportRollbackTest extends TestCase
             'sort_order' => 0,
         ]);
 
-        $existing->parentCollections()->attach($firstCollection->id);
+        $existing->collections()->attach($firstCollection->id);
 
         $import = $this->runQueuedImport($vendorUser, $vendor, [
             [
@@ -229,7 +234,7 @@ class ProductImportRollbackTest extends TestCase
                 'status'            => 'inactive',
                 'image_url'         => 'http://8.8.8.8/new.png',
                 'collection_name'   => 'Second',
-                'collection_ref_id' => $secondCollection->id,
+                'collection_ref_id' => 'ext-second',
                 'video_url'         => 'https://youtu.be/abcdefghijk',
             ],
             [
@@ -242,6 +247,11 @@ class ProductImportRollbackTest extends TestCase
 
         $this->assertSame(ProductImport::STATUS_COMPLETED, $import->status);
         $this->assertSame(2, $import->changes()->count());
+
+        // Product images are downloaded asynchronously after the import.
+        $imageImport = ProductImageImport::where('product_import_id', $import->id)->firstOrFail();
+        $imageJob = new DownloadProductImageJob($imageImport->id);
+        app()->call([$imageJob, 'handle']);
 
         $existing->refresh();
         $newImagePath = $existing->image;
@@ -295,7 +305,7 @@ class ProductImportRollbackTest extends TestCase
 
         $this->assertSame(
             [$firstCollection->id],
-            $existing->parentCollections()->pluck('parent_collections.id')->all()
+            $existing->collections()->pluck('collections.id')->all()
         );
 
         $this->assertDatabaseMissing('products', ['sku' => 'ROLL-002']);

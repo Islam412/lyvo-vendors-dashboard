@@ -22,6 +22,9 @@
             <div class="card-header">
                 @if (auth('user')->user()->has_permission('create-collections'))
                     <a href="{{ route('dashboard.collections.create') }}" class="btn btn-info">{{ trans('admin.Add') }}</a>
+                    <a href="{{ route('dashboard.collections.import') }}" class="btn btn-primary">
+                        <i class="fas fa-file-import"></i> {{ trans('admin.Import Collections') }}
+                    </a>
                 @else
                     <a href="#" class="btn btn-info disabled">{{ trans('admin.Add') }}</a>
                 @endif
@@ -34,7 +37,9 @@
                             <th>{{ trans('admin.Name') }}</th>
                             <th>{{ trans('admin.Path') }}</th>
                             <th>{{ trans('admin.Status') }}</th>
-                            <th>{{ trans('admin.Parent Collections') }}</th>
+                            <th>{{ trans('admin.External ID') }}</th>
+                            <th>{{ trans('admin.External NUID') }}</th>
+                            <th>{{ trans('admin.Products') }}</th>
                             <th>{{ trans('admin.Created at') }}</th>
                             <th>{{ trans('admin.Actions') }}</th>
                         </tr>
@@ -46,7 +51,9 @@
                                 <td>{{ $collection->translate(LaravelLocalization::getCurrentLocale())->name ?? $collection->name }}</td>
                                 <td>{{ $collection->getPath() }}</td>
                                 <td>{!! $collection->statusBadge() !!}</td>
-                                <td>{{ $collection->parent_collections_count }}</td>
+                                <td dir="ltr">{{ $collection->external_id ?: '-' }}</td>
+                                <td dir="ltr">{{ $collection->external_nuid ?: '-' }}</td>
+                                <td>{{ $collection->products_count }}</td>
                                 <td>{{ $collection->created_at }}</td>
                                 <td>
                                     <div class="dropdown">

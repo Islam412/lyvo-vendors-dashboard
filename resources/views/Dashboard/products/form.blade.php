@@ -156,34 +156,32 @@
 
         <div class="col-lg-12">
             <div class="form-group">
-                <label>{{ trans('admin.Parent Collections') }}</label>
+                <label>{{ trans('admin.Collections') }}</label>
                 @php
-                    $selectedParentCollections = array_map('intval', (array) old(
-                        'parent_collections',
-                        isset($data) ? $data->parentCollections->pluck('id')->all() : []
+                    $selectedCollections = array_map('intval', (array) old(
+                        'collections',
+                        isset($data) ? $data->collections->pluck('id')->all() : []
                     ));
                 @endphp
-                <select name="parent_collections[]" class="form-control select2" multiple="multiple" style="width: 100%;">
+                <select name="collections[]" class="form-control select2" multiple="multiple" style="width: 100%;">
                     @foreach ($taxonomyCategories ?? [] as $taxonomyCategory)
-                        <optgroup label="{{ $taxonomyCategory->name }}">
-                            @foreach ($taxonomyCategory->collections as $taxonomyCollection)
-                                @if ($taxonomyCollection->parentCollections->count())
-                                    <optgroup label="&nbsp;&nbsp;{{ $taxonomyCollection->name }}">
-                                        @foreach ($taxonomyCollection->parentCollections as $parentCollection)
-                                            <option value="{{ $parentCollection->id }}" {{ in_array($parentCollection->id, $selectedParentCollections, true) ? 'selected' : '' }}>
-                                                {{ $parentCollection->name }}
-                                            </option>
-                                        @endforeach
-                                    </optgroup>
-                                @endif
-                            @endforeach
-                        </optgroup>
+                        @foreach ($taxonomyCategory->parentCollections as $taxonomyParentCollection)
+                            @if ($taxonomyParentCollection->collections->count())
+                                <optgroup label="{{ $taxonomyCategory->name }} / {{ $taxonomyParentCollection->name }}">
+                                    @foreach ($taxonomyParentCollection->collections as $taxonomyCollection)
+                                        <option value="{{ $taxonomyCollection->id }}" {{ in_array($taxonomyCollection->id, $selectedCollections, true) ? 'selected' : '' }}>
+                                            {{ $taxonomyCollection->name }}
+                                        </option>
+                                    @endforeach
+                                </optgroup>
+                            @endif
+                        @endforeach
                     @endforeach
                 </select>
-                @error('parent_collections')
+                @error('collections')
                     <span class="invalid-feedback">{{ $message }}</span>
                 @enderror
-                @error('parent_collections.*')
+                @error('collections.*')
                     <span class="invalid-feedback">{{ $message }}</span>
                 @enderror
             </div>

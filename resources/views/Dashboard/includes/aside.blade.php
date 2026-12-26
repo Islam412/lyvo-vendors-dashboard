@@ -112,7 +112,7 @@
 
         @if (auth('user')->user()->has_permission('read-products'))
           <li class="nav-item">
-            <a href="{{ route('dashboard.products.index') }}" class="nav-link {{ request()->routeIs('dashboard.products.*') && !request()->routeIs('dashboard.products.import.history.*') ? 'active' : '' }}">
+            <a href="{{ route('dashboard.products.index') }}" class="nav-link {{ request()->routeIs('dashboard.products.*') && !request()->routeIs('dashboard.products.import.history.*') && !request()->routeIs('dashboard.products.image-imports.*') ? 'active' : '' }}">
               <i class="nav-icon fas fa-box-open"></i>
               <p>{{ trans('admin.Products') }}</p>
             </a>
@@ -124,6 +124,15 @@
             <a href="{{ route('dashboard.products.import.history.index') }}" class="nav-link {{ request()->routeIs('dashboard.products.import.history.*') ? 'active' : '' }}">
               <i class="nav-icon fas fa-clock-rotate-left"></i>
               <p>{{ trans('admin.Import History') }}</p>
+            </a>
+          </li>
+        @endif
+
+        @if (auth('user')->user()->has_permission('read-products'))
+          <li class="nav-item">
+            <a href="{{ route('dashboard.products.image-imports.index') }}" class="nav-link {{ request()->routeIs('dashboard.products.image-imports.*') ? 'active' : '' }}">
+              <i class="nav-icon fas fa-cloud-arrow-down"></i>
+              <p>{{ trans('admin.Image imports') }}</p>
             </a>
           </li>
         @endif

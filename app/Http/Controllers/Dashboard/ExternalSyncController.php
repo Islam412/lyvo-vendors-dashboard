@@ -7,6 +7,7 @@ use App\Jobs\ProcessProductImportChunk;
 use App\Models\ProductImport;
 use App\Models\ProductImportItem;
 use App\Services\ProductImportService;
+use App\Services\TaxonomyImportService;
 use App\Services\VendorImportService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,14 +17,22 @@ class ExternalSyncController extends Controller
 {
     protected $VendorImportService;
     protected $ProductImportService;
+    protected $TaxonomyImportService;
 
-    public function __construct(VendorImportService $VendorImportService, ProductImportService $ProductImportService)
-    {
+    public function __construct(
+        VendorImportService $VendorImportService,
+        ProductImportService $ProductImportService,
+        TaxonomyImportService $TaxonomyImportService
+    ) {
         $this->VendorImportService = $VendorImportService;
         $this->ProductImportService = $ProductImportService;
+        $this->TaxonomyImportService = $TaxonomyImportService;
 
         $this->middleware('permissionMiddleware:create-products')->only(['index', 'productsStart']);
         $this->middleware('permissionMiddleware:create-vendors')->only(['vendorPreview', 'vendorImport']);
+        $this->middleware('permissionMiddleware:create-categories')->only(['categoryImport']);
+        $this->middleware('permissionMiddleware:create-parent-collections')->only(['parentCollectionImport']);
+        $this->middleware('permissionMiddleware:create-collections')->only(['collectionImport']);
     }
 
     /**
@@ -35,6 +44,9 @@ class ExternalSyncController extends Controller
 
         return view('Dashboard.sync.index')->with([
             'canSyncVendors' => $user->has_permission('create-vendors'),
+            'canSyncCategories' => $user->has_permission('create-categories'),
+            'canSyncParentCollections' => $user->has_permission('create-parent-collections'),
+            'canSyncCollections' => $user->has_permission('create-collections'),
         ]);
     }
 
@@ -75,6 +87,60 @@ class ExternalSyncController extends Controller
         $result = $this->VendorImportService->import($rows, $user);
 
         return response()->json(array_merge(['status' => 'success'], $result));
+    }
+
+    /**
+     * Import categories sheet (category.xlsx).
+     */
+    public function categoryImport(Request $request)
+    {
+        $this->guardAdmin();
+
+        $rows = $this->validatedTaxonomyRows($request);
+
+        return response()->json(array_merge(
+            ['status' => 'success'],
+            $this->TaxonomyImportService->importCategories($rows)
+        ));
+    }
+
+    /**
+     * Import parentcollection sheet (parentcollection.xlsx) into parent collections.
+     */
+    public function parentCollectionImport(Request $request)
+    {
+        $this->guardAdmin();
+
+        $rows = $this->validatedTaxonomyRows($request);
+
+        return response()->json(array_merge(
+            ['status' => 'success'],
+            $this->TaxonomyImportService->importParentCollections($rows)
+        ));
+    }
+
+    /**
+     * Import collection sheet (collection.xlsx) into collections.
+     */
+    public function collectionImport(Request $request)
+    {
+        $this->guardAdmin();
+
+        $rows = $this->validatedTaxonomyRows($request);
+
+        return response()->json(array_merge(
+            ['status' => 'success'],
+            $this->TaxonomyImportService->importCollections($rows)
+        ));
+    }
+
+    private function validatedTaxonomyRows(Request $request)
+    {
+        $request->validate([
+            'rows' => 'required|array|min:1|max:' . TaxonomyImportService::MAX_ROWS,
+        ]);
+
+        return array_values((array) $request->input('rows', []));
     }
 
     /**

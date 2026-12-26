@@ -26,7 +26,7 @@ class createRequest extends FormRequest
         return [
             'en.name'     => 'required|string|max:255',
             'ar.name'     => 'required|string|max:255',
-            'category_id' => 'required|integer|exists:categories,id',
+            'parent_collection_id' => 'required|integer|exists:parent_collections,id',
             'status'      => 'nullable|in:0,1',
         ];
     }

@@ -26,7 +26,7 @@ class editRequest extends FormRequest
         return [
             'en.name'       => 'required|string|max:255',
             'ar.name'       => 'required|string|max:255',
-            'collection_id' => 'required|integer|exists:collections,id',
+            'category_id'   => 'required|integer|exists:categories,id',
             'status'        => 'nullable|in:0,1',
         ];
     }

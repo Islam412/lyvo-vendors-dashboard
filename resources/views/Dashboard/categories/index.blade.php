@@ -22,6 +22,9 @@
             <div class="card-header">
                 @if (auth('user')->user()->has_permission('create-categories'))
                     <a href="{{ route('dashboard.categories.create') }}" class="btn btn-info">{{ trans('admin.Add') }}</a>
+                    <a href="{{ route('dashboard.categories.import') }}" class="btn btn-primary">
+                        <i class="fas fa-file-import"></i> {{ trans('admin.Import Categories') }}
+                    </a>
                 @else
                     <a href="#" class="btn btn-info disabled">{{ trans('admin.Add') }}</a>
                 @endif
@@ -33,7 +36,9 @@
                             <th>#</th>
                             <th>{{ trans('admin.Name') }}</th>
                             <th>{{ trans('admin.Status') }}</th>
-                            <th>{{ trans('admin.Collections') }}</th>
+                            <th>{{ trans('admin.External ID') }}</th>
+                            <th>{{ trans('admin.External NUID') }}</th>
+                            <th>{{ trans('admin.Parent Collections') }}</th>
                             <th>{{ trans('admin.Created at') }}</th>
                             <th>{{ trans('admin.Actions') }}</th>
                         </tr>
@@ -44,7 +49,9 @@
                                 <td>{{ $category->id }}</td>
                                 <td>{{ $category->translate(LaravelLocalization::getCurrentLocale())->name ?? $category->name }}</td>
                                 <td>{!! $category->statusBadge() !!}</td>
-                                <td>{{ $category->collections_count }}</td>
+                                <td dir="ltr">{{ $category->external_id ?: '-' }}</td>
+                                <td dir="ltr">{{ $category->external_nuid ?: '-' }}</td>
+                                <td>{{ $category->parent_collections_count }}</td>
                                 <td>{{ $category->created_at }}</td>
                                 <td>
                                     <div class="dropdown">

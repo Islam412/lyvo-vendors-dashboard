@@ -73,6 +73,7 @@ class ProductImportChange extends Model
             'image'        => 'Image',
             'external_id'  => 'External ID',
             'external_sku' => 'External SKU',
+            'external_collection_id' => 'External Collection ID',
         ];
 
         $diffs = [];
@@ -129,7 +130,7 @@ class ProductImportChange extends Model
             'translations'       => 'Translations',
             'images'             => 'Images',
             'videos'             => 'Videos',
-            'parent_collections' => 'Collections',
+            'collections'        => 'Collections',
         ];
 
         $summary = [];
@@ -171,7 +172,7 @@ class ProductImportChange extends Model
 
     protected function normalizedRelated($key, array $rows)
     {
-        if ($key === 'parent_collections') {
+        if ($key === 'collections' || $key === 'parent_collections') {
             $ids = array_map('intval', $rows);
             sort($ids);
 

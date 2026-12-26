@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Jobs\ProcessProductImportChunk;
+use App\Models\Category;
+use App\Models\Collection;
+use App\Models\ParentCollection;
 use App\Models\Permission;
 use App\Models\Product;
 use App\Models\ProductImport;
@@ -322,8 +325,9 @@ class ExternalSyncTest extends TestCase
         $this->assertSame('جهاز سكر اكوا تشيك انستنت', $active->translationFor('ar')->title);
         $this->assertSame('وصف جهاز قياس السكر', $active->translationFor('ar')->description);
 
-        // Taxonomy is deferred: no parent collection is attached or created.
-        $this->assertCount(0, $active->parentCollections);
+        // Taxonomy is deferred: no collection is attached or created.
+        $this->assertCount(0, $active->collections);
+        $this->assertSame(0, \App\Models\Collection::count());
         $this->assertSame(0, \App\Models\ParentCollection::count());
 
         $primary = $active->images()->where('is_primary', true)->first();
@@ -717,6 +721,83 @@ class ExternalSyncTest extends TestCase
 
         $this->assertSame(1, ProductImport::count());
         Queue::assertPushed(ProcessProductImportChunk::class);
+    }
+
+    public function test_external_products_link_imported_leaf_collection_and_warn_when_reference_is_missing()
+    {
+        $admin = $this->makeAdmin();
+
+        $category = Category::create([
+            'status'        => 1,
+            'external_id'   => '23',
+            'external_nuid' => 'cat-nuid-23',
+            'en'            => ['name' => 'Home And Appliances'],
+            'ar'            => ['name' => 'المنزل والأجهزة'],
+        ]);
+
+        $parentCollection = ParentCollection::create([
+            'category_id'   => $category->id,
+            'status'        => 1,
+            'external_id'   => 'FURNITURE',
+            'external_nuid' => 'pc-nuid-furniture',
+            'en'            => ['name' => 'Furniture'],
+            'ar'            => ['name' => 'الأثاث'],
+        ]);
+
+        $leaf = Collection::create([
+            'parent_collection_id' => $parentCollection->id,
+            'status'        => 1,
+            'external_id'   => '129',
+            'external_nuid' => 'col-nuid-129',
+            'en'            => ['name' => 'Mattresses'],
+            'ar'            => ['name' => 'المراتب'],
+        ]);
+
+        $this->actingAs($admin, 'user')->postJson(route('dashboard.sync.vendors.import'), [
+            'rows' => [$this->vendorRows()],
+        ])->assertOk();
+
+        $response = $this->actingAs($admin, 'user')->postJson(route('dashboard.sync.products.start'), [
+            'rows' => [
+                $this->productRow([
+                    'productid'       => '6af480ef3ed4b',
+                    'sku'             => 'MEDI1000',
+                    'refcollectionid' => '129',
+                    'collectionname'  => 'Name That Must Be Ignored',
+                ]),
+                $this->productRow([
+                    'productid'       => '6af480ef3ed4c',
+                    'sku'             => 'MEDI1001',
+                    'name_en'         => 'Unknown collection product',
+                    'refcollectionid' => '999',
+                    'collectionname'  => 'Does Not Exist',
+                ]),
+            ],
+        ]);
+
+        $import = $this->runProductImport($response->json('import_id'));
+
+        $this->assertSame(2, $import->created_count);
+        $this->assertSame(0, $import->failed_count);
+        $this->assertSame(1, $import->warning_count);
+        $this->assertSame(1, Collection::count());
+
+        $linked = Product::where('external_id', '6af480ef3ed4b')->firstOrFail();
+        $this->assertSame('129', $linked->external_collection_id);
+        $this->assertSame(
+            [$leaf->id],
+            $linked->collections()->pluck('collections.id')->all()
+        );
+
+        $unlinked = Product::where('external_id', '6af480ef3ed4c')->firstOrFail();
+        $this->assertSame('999', $unlinked->external_collection_id);
+        $this->assertCount(0, $unlinked->collections);
+
+        $warningItem = ProductImportItem::where('product_import_id', $import->id)
+            ->where('row_number', 3)
+            ->firstOrFail();
+        $this->assertNotEmpty($warningItem->warnings);
+        $this->assertStringContainsString('999', $warningItem->warnings[0]['message']);
     }
 
     public function test_external_product_validation_blocks_when_the_vendor_is_not_synced()

@@ -20,15 +20,25 @@ class ProductImportHistoryService
     {
         $fresh = Product::find($product->id) ?: $product;
 
+        // Upload-tracking columns are operational state, not imported data;
+        // keeping them out of snapshots avoids false rollback conflicts.
+        $attributes = $fresh->getAttributes();
+
+        foreach (array_keys($attributes) as $key) {
+            if (strpos((string) $key, 'external_upload_') === 0) {
+                unset($attributes[$key]);
+            }
+        }
+
         return [
-            'product'            => $fresh->getAttributes(),
+            'product'            => $attributes,
             'translations'       => $this->fetchRows('product_translations', $fresh->id),
             'images'             => $this->fetchRows('product_images', $fresh->id),
             'videos'             => $this->fetchRows('product_videos', $fresh->id),
-            'parent_collections' => DB::table('parent_collection_product')
+            'collections'        => DB::table('collection_product')
                 ->where('product_id', $fresh->id)
-                ->orderBy('parent_collection_id')
-                ->pluck('parent_collection_id')
+                ->orderBy('collection_id')
+                ->pluck('collection_id')
                 ->map(function ($id) {
                     return (int) $id;
                 })
@@ -113,16 +123,19 @@ class ProductImportHistoryService
         $this->replaceRelatedRows('product_images', $productId, (array) ($before['images'] ?? []));
         $this->replaceRelatedRows('product_videos', $productId, (array) ($before['videos'] ?? []));
 
-        DB::table('parent_collection_product')->where('product_id', $productId)->delete();
+        DB::table('collection_product')->where('product_id', $productId)->delete();
 
         $now = now();
 
-        foreach ((array) ($before['parent_collections'] ?? []) as $parentCollectionId) {
-            DB::table('parent_collection_product')->insert([
-                'parent_collection_id' => (int) $parentCollectionId,
-                'product_id'           => $productId,
-                'created_at'           => $now,
-                'updated_at'           => $now,
+        // `parent_collections` is the legacy snapshot key kept for old imports.
+        $collectionIds = (array) ($before['collections'] ?? $before['parent_collections'] ?? []);
+
+        foreach ($collectionIds as $collectionId) {
+            DB::table('collection_product')->insert([
+                'collection_id' => (int) $collectionId,
+                'product_id'    => $productId,
+                'created_at'    => $now,
+                'updated_at'    => $now,
             ]);
         }
 
@@ -144,7 +157,7 @@ class ProductImportHistoryService
         $current = $this->snapshotProduct($product);
         $paths = array_merge($paths, $this->collectPaths($current));
 
-        DB::table('parent_collection_product')->where('product_id', $productId)->delete();
+        DB::table('collection_product')->where('product_id', $productId)->delete();
         DB::table('product_translations')->where('product_id', $productId)->delete();
         DB::table('product_images')->where('product_id', $productId)->delete();
         DB::table('product_videos')->where('product_id', $productId)->delete();

@@ -22,6 +22,9 @@
             <div class="card-header">
                 @if (auth('user')->user()->has_permission('create-parent-collections'))
                     <a href="{{ route('dashboard.parent-collections.create') }}" class="btn btn-info">{{ trans('admin.Add') }}</a>
+                    <a href="{{ route('dashboard.parent-collections.import') }}" class="btn btn-primary">
+                        <i class="fas fa-file-import"></i> {{ trans('admin.Import Parent Collections') }}
+                    </a>
                 @else
                     <a href="#" class="btn btn-info disabled">{{ trans('admin.Add') }}</a>
                 @endif
@@ -34,7 +37,9 @@
                             <th>{{ trans('admin.Name') }}</th>
                             <th>{{ trans('admin.Path') }}</th>
                             <th>{{ trans('admin.Status') }}</th>
-                            <th>{{ trans('admin.Products') }}</th>
+                            <th>{{ trans('admin.External ID') }}</th>
+                            <th>{{ trans('admin.External NUID') }}</th>
+                            <th>{{ trans('admin.Collections') }}</th>
                             <th>{{ trans('admin.Created at') }}</th>
                             <th>{{ trans('admin.Actions') }}</th>
                         </tr>
@@ -46,7 +51,9 @@
                                 <td>{{ $parentCollection->translate(LaravelLocalization::getCurrentLocale())->name ?? $parentCollection->name }}</td>
                                 <td>{{ $parentCollection->getPath() }}</td>
                                 <td>{!! $parentCollection->statusBadge() !!}</td>
-                                <td>{{ $parentCollection->products_count }}</td>
+                                <td dir="ltr">{{ $parentCollection->external_id ?: '-' }}</td>
+                                <td dir="ltr">{{ $parentCollection->external_nuid ?: '-' }}</td>
+                                <td>{{ $parentCollection->collections_count }}</td>
                                 <td>{{ $parentCollection->created_at }}</td>
                                 <td>
                                     <div class="dropdown">

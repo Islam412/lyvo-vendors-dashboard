@@ -15,20 +15,16 @@
 
         <div class="col-lg-6">
             <div class="form-group">
-                <label>{{ trans('admin.Collection') }}</label>
-                <select name="collection_id" class="form-control select2" required style="width: 100%;">
+                <label>{{ trans('admin.Category') }}</label>
+                <select name="category_id" class="form-control select2" required style="width: 100%;">
                     <option value="">{{ trans('admin.Select') }}</option>
                     @foreach ($categories as $category)
-                        <optgroup label="{{ $category->name }}">
-                            @foreach ($category->collections as $collection)
-                                <option value="{{ $collection->id }}" {{ (int) old('collection_id', $data->collection_id ?? 0) === $collection->id ? 'selected' : '' }}>
-                                    {{ $collection->name }}
-                                </option>
-                            @endforeach
-                        </optgroup>
+                        <option value="{{ $category->id }}" {{ (int) old('category_id', $data->category_id ?? 0) === $category->id ? 'selected' : '' }}>
+                            {{ optional($category->translate(LaravelLocalization::getCurrentLocale()))->name ?? $category->name }}
+                        </option>
                     @endforeach
                 </select>
-                @error('collection_id')
+                @error('category_id')
                     <span class="invalid-feedback">{{ $message }}</span>
                 @enderror
             </div>
@@ -44,6 +40,20 @@
                 @error('status')
                     <span class="invalid-feedback">{{ $message }}</span>
                 @enderror
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External ID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_id : '' }}" readonly>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <div class="form-group">
+                <label>{{ trans('admin.External NUID') }}</label>
+                <input type="text" class="form-control" value="{{ isset($data) ? $data->external_nuid : '' }}" readonly>
             </div>
         </div>
     </div>

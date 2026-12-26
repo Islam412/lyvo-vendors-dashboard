@@ -89,10 +89,15 @@
                                     <li>{{ trans('admin.Required columns: sku, title and price. Optional: description, quantity, image_url.') }}</li>
                                     <li>{{ trans('admin.Arabic title and description are optional: title_ar and description_ar.') }}</li>
                                     <li>{{ trans('admin.Source export columns are also supported: name_en, description_en, MainImageLink, productavail, collectionname and refcollectionid.') }}</li>
+                                    <li>{{ trans('admin.Product external identifiers note') }}</li>
                                     <li>{{ trans('admin.The template matches the template_lyvo sheet columns.') }}</li>
                                     <li>{{ trans('admin.SKU must be unique per vendor and is used to match uploaded images.') }}</li>
                                     <li>{{ trans('admin.Existing products with the same SKU for the selected vendor will be updated.') }}</li>
                                     <li>{{ trans('admin.Images are imported from image_url when provided.') }}</li>
+                                    <li>{{ trans('admin.Multiple image URLs per product are supported using extra image columns or comma, semicolon or newline separated values. Images download in the background and failed ones can be retried.') }}</li>
+                                    @if (auth('user')->user()->has_permission('read-products'))
+                                        <li><a href="{{ route('dashboard.products.image-imports.index') }}">{{ trans('admin.Image imports') }}</a></li>
+                                    @endif
                                     <li>{{ trans('admin.Maximum 5000 rows per import.') }}</li>
                                 </ul>
                             </div>
@@ -396,16 +401,58 @@
                 vendor_name: '',
                 video_url: '',
                 image_url: '',
+                image_urls: [],
             };
+
+            const imageUrls = [];
+            const imageColumns = [
+                'image', 'images', 'imageurl', 'imageurls', 'imagelink', 'imagelinks',
+                'mainimage', 'mainimages', 'mainimageurl', 'mainimageurls',
+                'mainimagelink', 'mainimagelinks', 'galleryimage', 'galleryimages',
+                'extraimage', 'extraimages', 'additionalimage', 'additionalimages',
+                'productimage', 'productimages', 'productimagelink', 'subimage', 'subimages',
+            ];
+
+            function appendImageUrls(value) {
+                if (Array.isArray(value)) {
+                    value.forEach(appendImageUrls);
+                    return;
+                }
+
+                String(value === null || value === undefined ? '' : value)
+                    .split(/[\r\n,;،]+/)
+                    .forEach(function (part) {
+                        const trimmed = part.trim();
+                        if (trimmed !== '' && imageUrls.indexOf(trimmed) === -1) {
+                            imageUrls.push(trimmed);
+                        }
+                    });
+            }
 
             Object.keys(row).forEach(function (key) {
                 const normalizedKey = String(key).replace(/^\uFEFF/, '').trim().toLowerCase();
+                const compactKey = normalizedKey.replace(/[\s_-]+/g, '');
+                const isImageColumn = imageColumns.indexOf(compactKey) !== -1
+                    || /^(image|mainimage|galleryimage|extraimage|additionalimage|productimage|subimage)(url|urls|link|links)?\d+$/.test(compactKey)
+                    || normalizedKey.indexOf('صورة') !== -1
+                    || normalizedKey.indexOf('صور') !== -1;
+
+                if (isImageColumn) {
+                    appendImageUrls(row[key]);
+                }
+
                 const target = headerMap[normalizedKey];
 
                 if (target) {
                     out[target] = row[key];
                 }
             });
+
+            out.image_urls = imageUrls;
+
+            if (imageUrls.length) {
+                out.image_url = imageUrls[0];
+            }
 
             return out;
         }

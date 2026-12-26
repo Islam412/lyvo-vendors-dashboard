@@ -19,9 +19,9 @@ class Category extends Model implements TranslatableContract
     protected $guarded = [];
 
     //relations
-    public function collections()
+    public function parentCollections()
     {
-        return $this->hasMany(Collection::class);
+        return $this->hasMany(ParentCollection::class);
     }
 
     //scopes

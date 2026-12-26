@@ -21,6 +21,9 @@ class Product extends Model
         'sale_status' => 'integer',
         'variants'    => 'integer',
         'sort_index'  => 'integer',
+        'external_upload_changes'      => 'array',
+        'external_upload_requested_at' => 'datetime',
+        'external_upload_completed_at' => 'datetime',
     ];
 
     public const STATUS_ACTIVE = 1;
@@ -28,6 +31,10 @@ class Product extends Model
 
     public const SALE_STATUS_NOT_ON_SALE = 0;
     public const SALE_STATUS_ON_SALE = 1;
+
+    public const EXTERNAL_UPLOAD_PENDING = 'pending';
+    public const EXTERNAL_UPLOAD_ACTION_CREATE = 'create';
+    public const EXTERNAL_UPLOAD_ACTION_UPDATE = 'update';
 
     //relations
     public function vendor()
@@ -55,14 +62,24 @@ class Product extends Model
         return $this->hasMany(ProductTranslation::class);
     }
 
-    public function parentCollections()
+    public function collections()
     {
-        return $this->belongsToMany(ParentCollection::class, 'parent_collection_product')->withTimestamps();
+        return $this->belongsToMany(Collection::class, 'collection_product')->withTimestamps();
     }
 
     public function videos()
     {
         return $this->hasMany(ProductVideo::class)->orderBy('sort_order');
+    }
+
+    public function imageImports()
+    {
+        return $this->hasMany(ProductImageImport::class);
+    }
+
+    public function externalUploadCompletedBy()
+    {
+        return $this->belongsTo(User::class, 'external_upload_completed_by');
     }
 
     //scopes
@@ -81,6 +98,40 @@ class Product extends Model
     public function scopeActive($query)
     {
         return $query->where('status', self::STATUS_ACTIVE);
+    }
+
+    public function scopePendingExternalUpload($query)
+    {
+        return $query->where('external_upload_status', self::EXTERNAL_UPLOAD_PENDING);
+    }
+
+    public function scopeExternalUploadCreate($query)
+    {
+        return $query->pendingExternalUpload()
+            ->where('external_upload_action', self::EXTERNAL_UPLOAD_ACTION_CREATE);
+    }
+
+    public function scopeExternalUploadUpdate($query)
+    {
+        return $query->pendingExternalUpload()
+            ->where('external_upload_action', self::EXTERNAL_UPLOAD_ACTION_UPDATE);
+    }
+
+    public function scopeHasPendingImageImports($query)
+    {
+        return $query->whereHas('imageImports', function ($imageImports) {
+            $imageImports->whereIn('status', [
+                ProductImageImport::STATUS_PENDING,
+                ProductImageImport::STATUS_PROCESSING,
+            ]);
+        });
+    }
+
+    public function scopeHasFailedImageImports($query)
+    {
+        return $query->whereHas('imageImports', function ($imageImports) {
+            $imageImports->where('status', ProductImageImport::STATUS_FAILED);
+        });
     }
 
     //helpers
@@ -156,6 +207,62 @@ class Product extends Model
     public function isActive()
     {
         return (int) $this->status === self::STATUS_ACTIVE;
+    }
+
+    public function isPendingExternalUpload(): bool
+    {
+        return $this->external_upload_status === self::EXTERNAL_UPLOAD_PENDING;
+    }
+
+    public function isPendingExternalUploadCreate(): bool
+    {
+        return $this->isPendingExternalUpload()
+            && $this->external_upload_action === self::EXTERNAL_UPLOAD_ACTION_CREATE;
+    }
+
+    public function isPendingExternalUploadUpdate(): bool
+    {
+        return $this->isPendingExternalUpload()
+            && $this->external_upload_action === self::EXTERNAL_UPLOAD_ACTION_UPDATE;
+    }
+
+    /**
+     * Readable list of the fields that changed while the product is pending.
+     *
+     * @return array<int, string>
+     */
+    public function externalUploadChangeLabels(): array
+    {
+        $labels = [
+            'sku'            => trans('admin.SKU'),
+            'title'          => trans('admin.Title'),
+            'title_ar'       => trans('admin.Arabic title'),
+            'description'    => trans('admin.Description'),
+            'description_ar' => trans('admin.Arabic description'),
+            'price'          => trans('admin.Price'),
+            'quantity'       => trans('admin.Quantity'),
+            'status'         => trans('admin.Status'),
+            'customer'       => trans('admin.Customer'),
+            'type'           => trans('admin.Type'),
+            'sale_status'    => trans('admin.Sale Status'),
+            'variants'       => trans('admin.Variants'),
+            'currency'       => trans('admin.Currency code'),
+            'sort_index'     => trans('admin.Sort by Index'),
+            'collections'    => trans('admin.Collections'),
+            'images'         => trans('admin.Images'),
+            'videos'         => trans('admin.Videos'),
+            'translations'   => trans('admin.Translations'),
+            'import'         => trans('admin.Imported'),
+        ];
+
+        $result = [];
+        foreach ((array) ($this->external_upload_changes ?? []) as $change) {
+            if (isset($labels[$change])) {
+                $result[] = $labels[$change];
+            }
+        }
+
+        return array_values(array_unique($result));
     }
 
     public function statusBadge()

@@ -9,10 +9,15 @@ use Illuminate\Support\Facades\DB;
 class ProductImageUploadService
 {
     protected $ActivityLogsService;
+    protected $ProductExternalUploadService;
 
-    public function __construct(ActivityLogsService $ActivityLogsService)
-    {
+    public function __construct(
+        ActivityLogsService $ActivityLogsService,
+        ?ProductExternalUploadService $ProductExternalUploadService = null
+    ) {
         $this->ActivityLogsService = $ActivityLogsService;
+        $this->ProductExternalUploadService = $ProductExternalUploadService
+            ?: app(ProductExternalUploadService::class);
     }
 
     /**
@@ -151,6 +156,17 @@ class ProductImageUploadService
             }
 
             $this->log($productId, 'update');
+
+            // Vendor-uploaded product images must reach the external system too.
+            if ($user->isVendor()) {
+                $product->refresh();
+                $this->ProductExternalUploadService->markPending(
+                    $product,
+                    $this->ProductExternalUploadService->resolveVendorAction($product),
+                    ['images'],
+                    $user
+                );
+            }
         }
 
         return $summary;

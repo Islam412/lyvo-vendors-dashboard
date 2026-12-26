@@ -178,6 +178,37 @@ class ProductImportQueueTest extends TestCase
         Event::assertDispatched(ProductImportProgress::class);
     }
 
+    public function test_queued_standard_import_persists_external_id_and_external_sku()
+    {
+        Queue::fake();
+        Event::fake([ProductImportProgress::class]);
+
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $response = $this->actingAs($admin, 'user')->postJson(route('dashboard.products.import.start'), [
+            'vendor_id' => $vendor->id,
+            'rows'      => [
+                [
+                    'productid' => 'ext-queue-1',
+                    'sku'       => 'QUEUE-EXT-001',
+                    'title'     => 'Queued external product',
+                    'price'     => '15',
+                    'quantity'  => '3',
+                ],
+            ],
+        ]);
+
+        $importId = $response->json('import_id');
+
+        $job = new ProcessProductImportChunk($importId);
+        app()->call([$job, 'handle']);
+
+        $product = Product::where('sku', 'QUEUE-EXT-001')->firstOrFail();
+        $this->assertSame('ext-queue-1', $product->external_id);
+        $this->assertSame('QUEUE-EXT-001', $product->external_sku);
+    }
+
     public function test_chunk_job_handles_25_rows_per_run_and_dispatches_the_next_chunk()
     {
         Queue::fake();

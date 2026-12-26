@@ -82,6 +82,94 @@
             </ul>
         </div>
 
+        <div class="card card-primary mb-4">
+            <div class="card-header">
+                <h3 class="card-title"><i class="fas fa-sitemap"></i> {{ trans('admin.Sync Taxonomy') }}</h3>
+            </div>
+            <div class="card-body">
+                <div class="callout callout-info py-2">
+                    <small>{{ trans('admin.External Sync taxonomy columns') }}</small>
+                </div>
+
+                <div class="row">
+                    <div class="col-lg-4 mb-3">
+                        <div class="border rounded h-100 p-3">
+                            <h6 class="mb-1"><span class="badge badge-primary">1</span> {{ trans('admin.Sync Categories') }}</h6>
+                            <small class="text-muted d-block mb-2">{{ trans('admin.Categories file (category.xlsx)') }}</small>
+
+                            @if (!$canSyncCategories)
+                                <div class="alert alert-warning mb-0">{{ trans('admin.You do not have permission to sync taxonomies') }}</div>
+                            @else
+                                <div class="import-dropzone" id="categories-dropzone">
+                                    <i class="fas fa-cloud-upload-alt"></i>
+                                    <p class="mb-2">{{ trans('admin.Drag and drop the file here or click to select') }}</p>
+                                    <label class="btn btn-outline-primary btn-sm mb-0" for="categories-file">
+                                        <i class="fas fa-folder-open"></i> {{ trans('admin.Choose file') }}
+                                    </label>
+                                    <input type="file" id="categories-file" class="d-none" accept=".csv,.xlsx,.xls">
+                                    <p class="mt-2 mb-0 text-muted" id="categories-file-name">{{ trans('admin.No file selected') }}</p>
+                                </div>
+                                <button type="button" id="categories-import-btn" class="btn btn-primary btn-block mt-3">
+                                    <i class="fas fa-file-import"></i> {{ trans('admin.Import Categories') }}
+                                </button>
+                                <div class="mt-3" id="categories-result"></div>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 mb-3">
+                        <div class="border rounded h-100 p-3">
+                            <h6 class="mb-1"><span class="badge badge-primary">2</span> {{ trans('admin.Sync Parent Collections') }}</h6>
+                            <small class="text-muted d-block mb-2">{{ trans('admin.Parent collections file (parentcollection.xlsx)') }}</small>
+
+                            @if (!$canSyncParentCollections)
+                                <div class="alert alert-warning mb-0">{{ trans('admin.You do not have permission to sync taxonomies') }}</div>
+                            @else
+                                <div class="import-dropzone" id="parent-collections-dropzone">
+                                    <i class="fas fa-cloud-upload-alt"></i>
+                                    <p class="mb-2">{{ trans('admin.Drag and drop the file here or click to select') }}</p>
+                                    <label class="btn btn-outline-primary btn-sm mb-0" for="parent-collections-file">
+                                        <i class="fas fa-folder-open"></i> {{ trans('admin.Choose file') }}
+                                    </label>
+                                    <input type="file" id="parent-collections-file" class="d-none" accept=".csv,.xlsx,.xls">
+                                    <p class="mt-2 mb-0 text-muted" id="parent-collections-file-name">{{ trans('admin.No file selected') }}</p>
+                                </div>
+                                <button type="button" id="parent-collections-import-btn" class="btn btn-primary btn-block mt-3">
+                                    <i class="fas fa-file-import"></i> {{ trans('admin.Import Parent Collections') }}
+                                </button>
+                                <div class="mt-3" id="parent-collections-result"></div>
+                            @endif
+                        </div>
+                    </div>
+
+                    <div class="col-lg-4 mb-3">
+                        <div class="border rounded h-100 p-3">
+                            <h6 class="mb-1"><span class="badge badge-primary">3</span> {{ trans('admin.Sync Collections') }}</h6>
+                            <small class="text-muted d-block mb-2">{{ trans('admin.Collections file (collection.xlsx)') }}</small>
+
+                            @if (!$canSyncCollections)
+                                <div class="alert alert-warning mb-0">{{ trans('admin.You do not have permission to sync taxonomies') }}</div>
+                            @else
+                                <div class="import-dropzone" id="collections-dropzone">
+                                    <i class="fas fa-cloud-upload-alt"></i>
+                                    <p class="mb-2">{{ trans('admin.Drag and drop the file here or click to select') }}</p>
+                                    <label class="btn btn-outline-primary btn-sm mb-0" for="collections-file">
+                                        <i class="fas fa-folder-open"></i> {{ trans('admin.Choose file') }}
+                                    </label>
+                                    <input type="file" id="collections-file" class="d-none" accept=".csv,.xlsx,.xls">
+                                    <p class="mt-2 mb-0 text-muted" id="collections-file-name">{{ trans('admin.No file selected') }}</p>
+                                </div>
+                                <button type="button" id="collections-import-btn" class="btn btn-primary btn-block mt-3">
+                                    <i class="fas fa-file-import"></i> {{ trans('admin.Import Collections') }}
+                                </button>
+                                <div class="mt-3" id="collections-result"></div>
+                            @endif
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="row">
             <div class="col-lg-5">
                 <div class="card card-primary">
@@ -400,6 +488,128 @@
                 }
             });
         }
+
+        /* ============================ Taxonomy ============================ */
+        function initTaxonomySync(config) {
+            const fileInput = document.getElementById(config.inputId);
+            const dropzone = document.getElementById(config.dropzoneId);
+            const fileName = document.getElementById(config.nameId);
+            const importBtn = document.getElementById(config.buttonId);
+            const resultBox = document.getElementById(config.resultId);
+
+            if (!fileInput || !dropzone || !importBtn || !resultBox) {
+                return;
+            }
+
+            function setLoading(loading) {
+                importBtn.disabled = loading;
+                importBtn.innerHTML = loading
+                    ? '<i class="fas fa-spinner fa-spin"></i> ' + escapeHtml(commonMessages.importing)
+                    : '<i class="fas fa-file-import"></i> ' + escapeHtml(config.buttonLabel);
+            }
+
+            function renderResult(data) {
+                let html = '<div class="row">';
+                html += statBox('import-stat-total', data.total, commonMessages.total);
+                html += statBox('import-stat-created', data.created, commonMessages.created);
+                html += statBox('import-stat-updated', data.updated, commonMessages.updated);
+                html += statBox('import-stat-failed', data.failed, commonMessages.failedCount);
+                html += '</div>';
+
+                if (data.errors && data.errors.length) {
+                    html += '<div class="table-responsive mt-2">';
+                    html += '<table class="table table-sm table-bordered import-errors-table mb-0">';
+                    html += '<thead><tr><th style="width:56px">' + escapeHtml(commonMessages.row) + '</th><th>' + escapeHtml(commonMessages.name) + '</th><th>' + escapeHtml(commonMessages.message) + '</th></tr></thead><tbody>';
+                    data.errors.forEach(function (error) {
+                        html += '<tr>' +
+                            '<td>' + escapeHtml(error.row) + '</td>' +
+                            '<td>' + escapeHtml(error.name || '-') + '</td>' +
+                            '<td class="text-danger">' + escapeHtml(error.message) + '</td>' +
+                            '</tr>';
+                    });
+                    html += '</tbody></table></div>';
+                } else {
+                    html += '<div class="alert alert-success mt-2 mb-0"><i class="fas fa-circle-check"></i> ' + escapeHtml(commonMessages.success) + '</div>';
+                }
+
+                resultBox.innerHTML = html;
+            }
+
+            bindDropzone(fileInput, dropzone, fileName);
+
+            fileInput.addEventListener('change', function () {
+                resultBox.innerHTML = '';
+            });
+
+            importBtn.addEventListener('click', function () {
+                const file = fileInput.files[0];
+
+                if (!file) {
+                    resultBox.innerHTML = '<div class="alert alert-danger mb-0">' + escapeHtml(commonMessages.selectFile) + '</div>';
+                    return;
+                }
+
+                setLoading(true);
+                resultBox.innerHTML = '<div class="text-center text-muted py-3"><i class="fas fa-spinner fa-spin" style="font-size: 28px;"></i><p class="mt-2 mb-0 small">' + escapeHtml(commonMessages.importing) + '</p></div>';
+
+                readFile(file)
+                    .then(function (rows) {
+                        if (!rows.length) {
+                            throw new Error(commonMessages.noRows);
+                        }
+
+                        return postJson(config.url, { rows: rows });
+                    })
+                    .then(function (result) {
+                        if (result.response.status === 422 && result.data.errors) {
+                            showValidationErrors(resultBox, commonMessages, result.data.errors);
+                            return;
+                        }
+
+                        if (!result.response.ok) {
+                            throw new Error(result.data.message || commonMessages.failed);
+                        }
+
+                        renderResult(result.data);
+                    })
+                    .catch(function (error) {
+                        resultBox.innerHTML = '<div class="alert alert-danger mb-0">' + escapeHtml(error.message || commonMessages.failed) + '</div>';
+                    })
+                    .finally(function () {
+                        setLoading(false);
+                    });
+            });
+        }
+
+        initTaxonomySync({
+            inputId: 'categories-file',
+            dropzoneId: 'categories-dropzone',
+            nameId: 'categories-file-name',
+            buttonId: 'categories-import-btn',
+            resultId: 'categories-result',
+            url: @json(route('dashboard.sync.categories.import')),
+            buttonLabel: @json(trans('admin.Import Categories')),
+        });
+
+        initTaxonomySync({
+            inputId: 'parent-collections-file',
+            dropzoneId: 'parent-collections-dropzone',
+            nameId: 'parent-collections-file-name',
+            buttonId: 'parent-collections-import-btn',
+            resultId: 'parent-collections-result',
+            url: @json(route('dashboard.sync.parent-collections.import')),
+            buttonLabel: @json(trans('admin.Import Parent Collections')),
+        });
+
+        initTaxonomySync({
+            inputId: 'collections-file',
+            dropzoneId: 'collections-dropzone',
+            nameId: 'collections-file-name',
+            buttonId: 'collections-import-btn',
+            resultId: 'collections-result',
+            url: @json(route('dashboard.sync.collections.import')),
+            buttonLabel: @json(trans('admin.Import Collections')),
+        });
 
         /* ============================ Vendors ============================ */
         (function () {

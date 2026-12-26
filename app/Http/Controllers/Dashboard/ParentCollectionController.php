@@ -19,15 +19,15 @@ class ParentCollectionController extends Controller
         $this->ActivityLogsService = $ActivityLogsService;
 
         $this->middleware('permissionMiddleware:read-parent-collections')->only('index');
-        $this->middleware('permissionMiddleware:create-parent-collections')->only(['create', 'store']);
+        $this->middleware('permissionMiddleware:create-parent-collections')->only(['create', 'store', 'importView']);
         $this->middleware('permissionMiddleware:update-parent-collections')->only(['edit', 'update']);
         $this->middleware('permissionMiddleware:delete-parent-collections')->only('destroy');
     }
 
     public function index()
     {
-        $parentCollections = ParentCollection::with(['collection.category'])
-            ->withCount('products')
+        $parentCollections = ParentCollection::with('category')
+            ->withCount('collections')
             ->orderBy('id')
             ->get();
 
@@ -39,7 +39,21 @@ class ParentCollectionController extends Controller
     public function create()
     {
         return view('Dashboard.parentcollections.create')->with([
-            'categories' => $this->taxonomyCategories(),
+            'categories' => $this->categories(),
+        ]);
+    }
+
+    public function importView()
+    {
+        return view('Dashboard.taxonomy.import')->with([
+            'title'       => trans('admin.Import Parent Collections'),
+            'heading'     => trans('admin.Import Parent Collections'),
+            'fileLabel'   => trans('admin.Parent collections file (parentcollection.xlsx)'),
+            'notes'       => trans('admin.Taxonomy import parent collections notes'),
+            'importUrl'   => route('dashboard.sync.parent-collections.import'),
+            'indexUrl'    => route('dashboard.parent-collections.index'),
+            'indexLabel'  => trans('admin.Parent Collections'),
+            'buttonLabel' => trans('admin.Import Parent Collections'),
         ]);
     }
 
@@ -48,7 +62,7 @@ class ParentCollectionController extends Controller
         try {
             DB::beginTransaction();
 
-            $parentCollection = ParentCollection::create($request->only('collection_id', 'en', 'ar', 'status'));
+            $parentCollection = ParentCollection::create($request->only('category_id', 'en', 'ar', 'status'));
 
             DB::commit();
 
@@ -68,7 +82,7 @@ class ParentCollectionController extends Controller
 
         return view('Dashboard.parentcollections.edit')->with([
             'data'       => $data,
-            'categories' => $this->taxonomyCategories(),
+            'categories' => $this->categories(),
         ]);
     }
 
@@ -78,7 +92,7 @@ class ParentCollectionController extends Controller
             DB::beginTransaction();
 
             $parentCollection = ParentCollection::findOrFail($id);
-            $parentCollection->update($request->only('collection_id', 'en', 'ar', 'status'));
+            $parentCollection->update($request->only('category_id', 'en', 'ar', 'status'));
 
             DB::commit();
 
@@ -103,17 +117,11 @@ class ParentCollectionController extends Controller
     }
 
     /**
-     * Categories with their collections, used for the grouped collection select.
+     * Categories available as the parent of a parent collection.
      */
-    private function taxonomyCategories()
+    private function categories()
     {
-        return Category::with('collections')
-            ->orderBy('id')
-            ->get()
-            ->filter(function ($category) {
-                return $category->collections->isNotEmpty();
-            })
-            ->values();
+        return Category::orderBy('id')->get();
     }
 
     private function log($id, $description)

@@ -80,10 +80,34 @@
 
                     <div class="col-lg-2">
                         <div class="form-group">
+                            <label>{{ trans('admin.External upload') }}</label>
+                            <select class="form-control" name="external_upload">
+                                <option value="">{{ trans('admin.All') }}</option>
+                                <option value="pending" @selected(request('external_upload') === 'pending')>{{ trans('admin.Pending external upload') }}</option>
+                                <option value="create" @selected(request('external_upload') === 'create')>{{ trans('admin.New products to upload') }}</option>
+                                <option value="update" @selected(request('external_upload') === 'update')>{{ trans('admin.Edited products to upload') }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-2">
+                        <div class="form-group">
+                            <label>{{ trans('admin.Image import status') }}</label>
+                            <select class="form-control" name="image_import">
+                                <option value="">{{ trans('admin.All') }}</option>
+                                <option value="pending" @selected(request('image_import') === 'pending')>{{ trans('admin.Pending images') }}</option>
+                                <option value="failed" @selected(request('image_import') === 'failed')>{{ trans('admin.Failed images') }}</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="col-lg-2">
+                        <div class="form-group">
                             <label>{{ trans('admin.Needs attention') }}</label>
                             <select class="form-control" name="missing">
                                 <option value="">{{ trans('admin.All') }}</option>
                                 <option value="image" @selected(request('missing') === 'image')>{{ trans('admin.Missing image') }}</option>
+                                <option value="failed_image" @selected(request('missing') === 'failed_image')>{{ trans('admin.Failed images') }}</option>
                                 <option value="translation" @selected(request('missing') === 'translation')>{{ trans('admin.Missing Arabic translation') }}</option>
                                 <option value="sku" @selected(request('missing') === 'sku')>{{ trans('admin.Missing SKU') }}</option>
                                 <option value="price" @selected(request('missing') === 'price')>{{ trans('admin.Zero price') }}</option>

@@ -18,14 +18,14 @@ class CategoryController extends Controller
         $this->ActivityLogsService = $ActivityLogsService;
 
         $this->middleware('permissionMiddleware:read-categories')->only('index');
-        $this->middleware('permissionMiddleware:create-categories')->only(['create', 'store']);
+        $this->middleware('permissionMiddleware:create-categories')->only(['create', 'store', 'importView']);
         $this->middleware('permissionMiddleware:update-categories')->only(['edit', 'update']);
         $this->middleware('permissionMiddleware:delete-categories')->only('destroy');
     }
 
     public function index()
     {
-        $categories = Category::withCount('collections')->orderBy('id')->get();
+        $categories = Category::withCount('parentCollections')->orderBy('id')->get();
 
         return view('Dashboard.categories.index')->with([
             'categories' => $categories,
@@ -35,6 +35,20 @@ class CategoryController extends Controller
     public function create()
     {
         return view('Dashboard.categories.create');
+    }
+
+    public function importView()
+    {
+        return view('Dashboard.taxonomy.import')->with([
+            'title'       => trans('admin.Import Categories'),
+            'heading'     => trans('admin.Import Categories'),
+            'fileLabel'   => trans('admin.Categories file (category.xlsx)'),
+            'notes'       => trans('admin.Taxonomy import categories notes'),
+            'importUrl'   => route('dashboard.sync.categories.import'),
+            'indexUrl'    => route('dashboard.categories.index'),
+            'indexLabel'  => trans('admin.Categories'),
+            'buttonLabel' => trans('admin.Import Categories'),
+        ]);
     }
 
     public function store(createRequest $request)

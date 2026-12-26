@@ -71,8 +71,8 @@ class editRequest extends FormRequest
             ],
             'images'        => 'nullable|array',
             'images.*'      => 'image|max:4096',
-            'parent_collections'   => 'nullable|array',
-            'parent_collections.*' => 'integer|exists:parent_collections,id',
+            'collections'          => 'nullable|array',
+            'collections.*'        => 'integer|exists:collections,id',
             'videos'        => 'nullable|array',
             'videos.*'      => 'nullable|array',
             'videos.*.url'  => [

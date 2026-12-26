@@ -109,6 +109,17 @@
     .product-stat-icon.stat-active { background: #e6f7ee; color: #1e9e5a; }
     .product-stat-icon.stat-draft { background: #e8f4f8; color: #3b7d99; }
     .product-stat-icon.stat-chosen { background: #fdf6e3; color: #c79a2e; }
+    .product-stat-icon.stat-pending-create { background: #fff4e5; color: #c77700; }
+    .product-stat-icon.stat-pending-update { background: #f3ebff; color: #6f42c1; }
+    .product-stat-icon.stat-image-pending { background: #e8f4f8; color: #1d7fb8; }
+    .product-stat-icon.stat-image-failed { background: #fef2f2; color: #b91c1c; }
+    .product-image-import-badge {
+        align-self: flex-start;
+        margin-bottom: 8px;
+    }
+    .product-image-import-badge .fa-spinner {
+        font-size: 11px;
+    }
     .product-stat-label {
         color: #6c757d;
         font-size: 13px;
@@ -186,6 +197,11 @@
         color: #4c5bd4;
         font-weight: 600;
         margin-bottom: 8px;
+    }
+    .product-upload-badge {
+        align-self: flex-start;
+        margin-bottom: 8px;
+        margin-inline-end: 4px;
     }
     .product-sku-badge {
         align-self: flex-start;
@@ -285,6 +301,34 @@
                     <div class="product-stat-value">{{ $stats['draft'] }}</div>
                 </div>
             </a>
+            <a href="{{ route('dashboard.products.index', array_merge(request()->except(['status', 'page', 'external_upload']), ['external_upload' => 'create'])) }}" class="product-stat-card">
+                <div class="product-stat-icon stat-pending-create"><i class="fas fa-cloud-upload-alt"></i></div>
+                <div>
+                    <div class="product-stat-label">{{ trans('admin.New products to upload') }}</div>
+                    <div class="product-stat-value">{{ $stats['pending_create'] }}</div>
+                </div>
+            </a>
+            <a href="{{ route('dashboard.products.index', array_merge(request()->except(['status', 'page', 'external_upload']), ['external_upload' => 'update'])) }}" class="product-stat-card">
+                <div class="product-stat-icon stat-pending-update"><i class="fas fa-edit"></i></div>
+                <div>
+                    <div class="product-stat-label">{{ trans('admin.Edited products to upload') }}</div>
+                    <div class="product-stat-value">{{ $stats['pending_update'] }}</div>
+                </div>
+            </a>
+            <a href="{{ route('dashboard.products.index', array_merge(request()->except(['status', 'page', 'image_import']), ['image_import' => 'pending'])) }}" class="product-stat-card">
+                <div class="product-stat-icon stat-image-pending"><i class="fas fa-cloud-arrow-down"></i></div>
+                <div>
+                    <div class="product-stat-label">{{ trans('admin.Pending image downloads') }}</div>
+                    <div class="product-stat-value">{{ $stats['image_import_pending'] }}</div>
+                </div>
+            </a>
+            <a href="{{ route('dashboard.products.index', array_merge(request()->except(['status', 'page', 'image_import']), ['image_import' => 'failed'])) }}" class="product-stat-card">
+                <div class="product-stat-icon stat-image-failed"><i class="fas fa-triangle-exclamation"></i></div>
+                <div>
+                    <div class="product-stat-label">{{ trans('admin.Failed image downloads') }}</div>
+                    <div class="product-stat-value">{{ $stats['image_import_failed'] }}</div>
+                </div>
+            </a>
             <div class="product-stat-card">
                 <div class="product-stat-icon stat-chosen"><i class="far fa-check-square"></i></div>
                 <div>
@@ -352,10 +396,41 @@
                     </a>
                 @endif
 
+                @if (auth('user')->user()->has_permission('read-products'))
+                    <a href="{{ route('dashboard.products.image-imports.index') }}" type="button" class="btn btn-outline-secondary">
+                        <i class="fas fa-cloud-arrow-down"></i> {{ trans('admin.Image imports') }}
+                    </a>
+                @endif
+
                 @if (auth('user')->user()->has_any_permissions(['create-products', 'update-products']))
                     <a href="{{ route('dashboard.products.images') }}" type="button" class="btn btn-warning">
                         <i class="fas fa-images"></i> {{ trans('admin.Upload product images') }}
                     </a>
+                @endif
+
+                @php
+                    $externalExportQuery = array_filter(request()->only([
+                        'title', 'sku', 'vendor_id', 'quantity_min', 'quantity_max', 'missing', 'external_upload',
+                    ]), function ($value) {
+                        return $value !== null && $value !== '';
+                    });
+                @endphp
+                <a href="{{ route('dashboard.products.external-upload.export', $externalExportQuery) }}" type="button" class="btn btn-outline-primary">
+                    <i class="fas fa-file-export"></i> {{ trans('admin.Export pending products') }}
+                </a>
+                <button type="button" id="export-selected-products" class="btn btn-outline-primary"
+                    data-base-url="{{ route('dashboard.products.external-upload.export') }}" disabled
+                    title="{{ trans('admin.Export selected') }}">
+                    <i class="fas fa-file-export"></i> {{ trans('admin.Export selected') }}
+                </button>
+                @if (!auth('user')->user()->isVendor() && auth('user')->user()->has_permission('update-products'))
+                    <form method="POST" action="{{ route('dashboard.products.external-upload.complete') }}" id="mark-uploaded-form" class="d-inline">
+                        @csrf
+                        <span id="mark-uploaded-ids"></span>
+                        <button type="submit" class="btn btn-outline-success" id="mark-uploaded-btn" disabled>
+                            <i class="fas fa-check"></i> {{ trans('admin.Mark as uploaded') }}
+                        </button>
+                    </form>
                 @endif
             </div>
             <div class="card-body">
@@ -381,15 +456,38 @@
                                     </div>
                                     <div class="product-card-body">
                                         <span class="badge product-vendor-badge">{{ $product->vendor ? $product->vendor->name : '' }}</span>
+                                        @if ($product->isPendingExternalUpload())
+                                            @php
+                                                $uploadChangeLabels = $product->externalUploadChangeLabels();
+                                            @endphp
+                                            <span class="badge {{ $product->isPendingExternalUploadCreate() ? 'badge-warning' : 'badge-info' }} product-upload-badge"
+                                                title="{{ trans('admin.Needs external upload') }}@if (count($uploadChangeLabels)): {{ implode(', ', $uploadChangeLabels) }}@endif">
+                                                <i class="fas fa-cloud-upload-alt"></i>
+                                                {{ $product->isPendingExternalUploadCreate() ? trans('admin.New product') : trans('admin.Edited product') }}
+                                            </span>
+                                        @endif
+                                        @if (($product->failed_image_imports_count ?? 0) > 0)
+                                            <span class="badge badge-danger product-image-import-badge"
+                                                title="{{ trans('admin.Failed images') }}: {{ $product->failed_image_imports_count }}">
+                                                <i class="fas fa-triangle-exclamation"></i>
+                                                {{ trans('admin.Failed images') }} ({{ $product->failed_image_imports_count }})
+                                            </span>
+                                        @elseif (($product->pending_image_imports_count ?? 0) > 0)
+                                            <span class="badge badge-info product-image-import-badge"
+                                                title="{{ trans('admin.Pending image downloads') }}: {{ $product->pending_image_imports_count }}">
+                                                <i class="fas fa-spinner fa-spin"></i>
+                                                {{ trans('admin.Pending images') }} ({{ $product->pending_image_imports_count }})
+                                            </span>
+                                        @endif
                                         @if ($product->sku)
                                             <span class="badge badge-light border product-sku-badge">{{ trans('admin.SKU') }}: {{ $product->sku }}</span>
                                         @endif
-                                        @if ($product->parentCollections->count())
-                                            <span class="badge badge-light border" title="{{ trans('admin.Parent Collections') }}">
+                                        @if ($product->collections->count())
+                                            <span class="badge badge-light border" title="{{ trans('admin.Collections') }}">
                                                 <i class="fas fa-layer-group"></i>
-                                                {{ $product->parentCollections->first()->getPath() }}
-                                                @if ($product->parentCollections->count() > 1)
-                                                    +{{ $product->parentCollections->count() - 1 }}
+                                                {{ $product->collections->first()->getPath() }}
+                                                @if ($product->collections->count() > 1)
+                                                    +{{ $product->collections->count() - 1 }}
                                                 @endif
                                             </span>
                                         @endif
@@ -413,6 +511,14 @@
                                                     <a class="btn btn-sm btn-primary" href="{{ route('dashboard.products.edit', $product->id) }}" title="{{ trans('admin.Edit') }}">
                                                         <i class="fas fa-pen"></i>
                                                     </a>
+                                                @endif
+                                                @if (($product->failed_image_imports_count ?? 0) > 0 && auth('user')->user()->has_any_permissions(['create-products', 'update-products']))
+                                                    <form method="POST" action="{{ route('dashboard.products.image-imports.retry-product', $product->id) }}" class="d-inline">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-sm btn-warning" title="{{ trans('admin.Retry failed images') }}">
+                                                            <i class="fas fa-rotate-right"></i>
+                                                        </button>
+                                                    </form>
                                                 @endif
                                                 @if (auth('user')->user()->has_permission('delete-products'))
                                                     <a class="btn btn-sm btn-danger delete-popup" href="#" data-toggle="modal" data-target="#modal-default"
@@ -464,6 +570,33 @@
                                             </td>
                                             <td>
                                                 <strong>{{ $productTitle }}</strong>
+                                                @if ($product->isPendingExternalUpload())
+                                                    @php
+                                                        $uploadChangeLabels = $product->externalUploadChangeLabels();
+                                                    @endphp
+                                                    <div class="mt-1">
+                                                        <span class="badge {{ $product->isPendingExternalUploadCreate() ? 'badge-warning' : 'badge-info' }}"
+                                                            title="{{ trans('admin.Needs external upload') }}@if (count($uploadChangeLabels)): {{ implode(', ', $uploadChangeLabels) }}@endif">
+                                                            <i class="fas fa-cloud-upload-alt"></i>
+                                                            {{ $product->isPendingExternalUploadCreate() ? trans('admin.New product') : trans('admin.Edited product') }}
+                                                        </span>
+                                                    </div>
+                                                @endif
+                                                @if (($product->failed_image_imports_count ?? 0) > 0)
+                                                    <div class="mt-1">
+                                                        <span class="badge badge-danger" title="{{ trans('admin.Failed images') }}: {{ $product->failed_image_imports_count }}">
+                                                            <i class="fas fa-triangle-exclamation"></i>
+                                                            {{ trans('admin.Failed images') }} ({{ $product->failed_image_imports_count }})
+                                                        </span>
+                                                    </div>
+                                                @elseif (($product->pending_image_imports_count ?? 0) > 0)
+                                                    <div class="mt-1">
+                                                        <span class="badge badge-info" title="{{ trans('admin.Pending image downloads') }}: {{ $product->pending_image_imports_count }}">
+                                                            <i class="fas fa-spinner fa-spin"></i>
+                                                            {{ trans('admin.Pending images') }} ({{ $product->pending_image_imports_count }})
+                                                        </span>
+                                                    </div>
+                                                @endif
                                             </td>
                                             <td>{{ $product->vendor ? $product->vendor->name : '' }}</td>
                                             <td>{{ $product->sku }}</td>
@@ -478,6 +611,14 @@
                                                     <a class="btn btn-sm btn-primary" href="{{ route('dashboard.products.edit', $product->id) }}" title="{{ trans('admin.Edit') }}">
                                                         <i class="fas fa-pen"></i>
                                                     </a>
+                                                @endif
+                                                @if (($product->failed_image_imports_count ?? 0) > 0 && auth('user')->user()->has_any_permissions(['create-products', 'update-products']))
+                                                    <form method="POST" action="{{ route('dashboard.products.image-imports.retry-product', $product->id) }}" class="d-inline">
+                                                        @csrf
+                                                        <button type="submit" class="btn btn-sm btn-warning" title="{{ trans('admin.Retry failed images') }}">
+                                                            <i class="fas fa-rotate-right"></i>
+                                                        </button>
+                                                    </form>
                                                 @endif
                                                 @if (auth('user')->user()->has_permission('delete-products'))
                                                     <a class="btn btn-sm btn-danger delete-popup" href="#" data-toggle="modal" data-target="#modal-default"
@@ -514,10 +655,37 @@
     var gridView = document.getElementById('product-grid-view');
     var tableView = document.getElementById('product-table-view');
     var selectAll = document.getElementById('select-all-products');
+    var exportSelected = document.getElementById('export-selected-products');
+    var markUploadedForm = document.getElementById('mark-uploaded-form');
+    var markUploadedBtn = document.getElementById('mark-uploaded-btn');
+    var markUploadedIds = document.getElementById('mark-uploaded-ids');
+
+    function selectedIds() {
+        var seen = {};
+        return Array.prototype.map.call(
+            document.querySelectorAll('.product-select:checked'),
+            function (checkbox) { return checkbox.value; }
+        ).filter(function (id) {
+            if (seen[id]) return false;
+            seen[id] = true;
+            return true;
+        });
+    }
 
     function updateChosenCount() {
-        if (!chosenCount) return;
-        chosenCount.textContent = document.querySelectorAll('.product-select:checked').length;
+        var ids = selectedIds();
+
+        if (chosenCount) {
+            chosenCount.textContent = ids.length;
+        }
+
+        if (exportSelected) {
+            exportSelected.disabled = ids.length === 0;
+        }
+
+        if (markUploadedBtn) {
+            markUploadedBtn.disabled = ids.length === 0;
+        }
     }
 
     document.addEventListener('change', function (event) {
@@ -529,6 +697,39 @@
             }
         }
     });
+
+    if (exportSelected) {
+        exportSelected.addEventListener('click', function () {
+            var ids = selectedIds();
+
+            if (!ids.length) return;
+
+            var baseUrl = exportSelected.getAttribute('data-base-url');
+            var separator = baseUrl.indexOf('?') === -1 ? '?' : '&';
+            window.location.href = baseUrl + separator + 'ids=' + encodeURIComponent(ids.join(','));
+        });
+    }
+
+    if (markUploadedForm && markUploadedIds) {
+        markUploadedForm.addEventListener('submit', function (event) {
+            var ids = selectedIds();
+
+            if (!ids.length) {
+                event.preventDefault();
+                return;
+            }
+
+            markUploadedIds.innerHTML = '';
+
+            ids.forEach(function (id) {
+                var input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'ids[]';
+                input.value = id;
+                markUploadedIds.appendChild(input);
+            });
+        });
+    }
 
     if (selectAll) {
         selectAll.addEventListener('change', function () {

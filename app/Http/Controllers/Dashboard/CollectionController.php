@@ -19,15 +19,15 @@ class CollectionController extends Controller
         $this->ActivityLogsService = $ActivityLogsService;
 
         $this->middleware('permissionMiddleware:read-collections')->only('index');
-        $this->middleware('permissionMiddleware:create-collections')->only(['create', 'store']);
+        $this->middleware('permissionMiddleware:create-collections')->only(['create', 'store', 'importView']);
         $this->middleware('permissionMiddleware:update-collections')->only(['edit', 'update']);
         $this->middleware('permissionMiddleware:delete-collections')->only('destroy');
     }
 
     public function index()
     {
-        $collections = Collection::with('category')
-            ->withCount('parentCollections')
+        $collections = Collection::with(['parentCollection.category'])
+            ->withCount('products')
             ->orderBy('id')
             ->get();
 
@@ -39,7 +39,21 @@ class CollectionController extends Controller
     public function create()
     {
         return view('Dashboard.collections.create')->with([
-            'categories' => Category::orderBy('id')->get(),
+            'categories' => $this->parentCategories(),
+        ]);
+    }
+
+    public function importView()
+    {
+        return view('Dashboard.taxonomy.import')->with([
+            'title'       => trans('admin.Import Collections'),
+            'heading'     => trans('admin.Import Collections'),
+            'fileLabel'   => trans('admin.Collections file (collection.xlsx)'),
+            'notes'       => trans('admin.Taxonomy import collections notes'),
+            'importUrl'   => route('dashboard.sync.collections.import'),
+            'indexUrl'    => route('dashboard.collections.index'),
+            'indexLabel'  => trans('admin.Collections'),
+            'buttonLabel' => trans('admin.Import Collections'),
         ]);
     }
 
@@ -48,7 +62,7 @@ class CollectionController extends Controller
         try {
             DB::beginTransaction();
 
-            $collection = Collection::create($request->only('category_id', 'en', 'ar', 'status'));
+            $collection = Collection::create($request->only('parent_collection_id', 'en', 'ar', 'status'));
 
             DB::commit();
 
@@ -68,7 +82,7 @@ class CollectionController extends Controller
 
         return view('Dashboard.collections.edit')->with([
             'data'       => $data,
-            'categories' => Category::orderBy('id')->get(),
+            'categories' => $this->parentCategories(),
         ]);
     }
 
@@ -78,7 +92,7 @@ class CollectionController extends Controller
             DB::beginTransaction();
 
             $collection = Collection::findOrFail($id);
-            $collection->update($request->only('category_id', 'en', 'ar', 'status'));
+            $collection->update($request->only('parent_collection_id', 'en', 'ar', 'status'));
 
             DB::commit();
 
@@ -100,6 +114,22 @@ class CollectionController extends Controller
         $this->log($id, 'delete');
 
         return redirect(route('dashboard.collections.index'))->with('success', trans('admin.success'));
+    }
+
+    /**
+     * Categories grouped with their parent collections for the collection parent select.
+     */
+    private function parentCategories()
+    {
+        return Category::with(['parentCollections' => function ($query) {
+            $query->orderBy('id');
+        }])
+            ->orderBy('id')
+            ->get()
+            ->filter(function ($category) {
+                return $category->parentCollections->isNotEmpty();
+            })
+            ->values();
     }
 
     private function log($id, $description)

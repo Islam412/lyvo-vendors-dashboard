@@ -3,15 +3,12 @@
 namespace App\Services;
 
 use App\Models\Collection;
-use App\Models\ParentCollection;
 use App\Models\Product;
 use App\Models\ProductImport;
 use App\Models\ProductVideo;
 use App\Models\User;
 use App\Models\Vendor;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -57,11 +54,6 @@ class ProductImportService
     ];
 
     /**
-     * Maximum image size in bytes (4 MB) to match the manual upload rule.
-     */
-    private const MAX_IMAGE_BYTES = 4096 * 1024;
-
-    /**
      * Column aliases accepted for the external products sheet.
      */
     private const EXTERNAL_ALIASES = [
@@ -76,6 +68,8 @@ class ProductImportService
         'status'             => ['productavail', 'status', 'availability'],
         'vendor_external_id' => ['vendorproviderid', 'vendor_provider_id', 'vendorid', 'vendor_id'],
         'image_url'          => ['mainimagelink', 'image_url', 'image'],
+        'collection_external_id' => ['refcollectionid', 'ref_collection_id', 'collection_ref_id', 'collection_id'],
+        'collection_name'    => ['collectionname', 'collection_name', 'collection'],
     ];
 
     /**
@@ -91,16 +85,24 @@ class ProductImportService
         'vendorproviderid' => 'vendor_external_id',
     ];
 
-    protected $parentCollectionMapsData;
-
     protected $ActivityLogsService;
 
     protected $history;
 
-    public function __construct(ActivityLogsService $ActivityLogsService, ?ProductImportHistoryService $history = null)
-    {
+    protected $externalUpload;
+
+    protected $imageImports;
+
+    public function __construct(
+        ActivityLogsService $ActivityLogsService,
+        ?ProductImportHistoryService $history = null,
+        ?ProductExternalUploadService $externalUpload = null,
+        ?ProductImageImportService $imageImports = null
+    ) {
         $this->ActivityLogsService = $ActivityLogsService;
         $this->history = $history ?: app(ProductImportHistoryService::class);
+        $this->externalUpload = $externalUpload ?: app(ProductExternalUploadService::class);
+        $this->imageImports = $imageImports ?: app(ProductImageImportService::class);
     }
 
     /**
@@ -138,7 +140,17 @@ class ProductImportService
             'started_at' => now(),
         ]);
 
-        // Preload vendor products so we can match rows by SKU (or legacy title when SKU is still empty).
+        // Preload vendor products so we can match rows by external id first,
+        // then SKU (or legacy title when SKU is still empty).
+        $existingByExternalId = Product::where('vendor_id', $vendorId)
+            ->whereNotNull('external_id')
+            ->where('external_id', '!=', '')
+            ->get()
+            ->keyBy(function (Product $product) {
+                return trim((string) $product->external_id);
+            })
+            ->all();
+
         $existingBySku = Product::where('vendor_id', $vendorId)
             ->whereNotNull('sku')
             ->get()
@@ -173,6 +185,7 @@ class ProductImportService
 
             $validator = Validator::make($data, [
                 'sku'         => 'required|string|max:100',
+                'external_sku' => 'nullable|string|max:100',
                 'title'       => 'required|string|max:1000',
                 'title_ar'    => 'nullable|string|max:1000',
                 'description' => 'nullable|string',
@@ -181,10 +194,12 @@ class ProductImportService
                 'quantity'    => 'required|integer|min:0',
                 'status'      => 'nullable|in:0,1',
                 'collection_name'   => 'nullable|string|max:255',
-                'collection_ref_id' => 'nullable|integer',
+                'collection_ref_id' => 'nullable|string|max:100',
                 'source_id'         => 'nullable|string|max:100',
                 'video_url'         => 'nullable|string|max:2048',
                 'image_url'   => 'nullable|string|max:2048',
+                'image_urls'  => 'nullable|array',
+                'image_urls.*' => 'nullable|string|max:2048',
             ]);
 
             if ($validator->fails()) {
@@ -202,8 +217,12 @@ class ProductImportService
 
             $skuKey = mb_strtolower($clean['sku'], 'UTF-8');
             $titleKey = mb_strtolower($clean['title'], 'UTF-8');
+            $sourceId = trim((string) ($clean['source_id'] ?? ''));
 
-            $product = $existingBySku[$skuKey] ?? $existingByTitle[$titleKey] ?? null;
+            $product = ($sourceId !== '' ? ($existingByExternalId[$sourceId] ?? null) : null)
+                ?? $existingBySku[$skuKey]
+                ?? $existingByTitle[$titleKey]
+                ?? null;
 
             if ($product && !$canUpdate) {
                 $summary['failed']++;
@@ -219,8 +238,10 @@ class ProductImportService
             $isNew = $product === null;
             $beforeSnapshot = $isNew ? null : $this->history->snapshotForChange($import->id, $product);
 
+            $changedFields = [];
+
             try {
-                $product = $this->saveProduct($product, $clean, $vendorId, $user->id);
+                $product = $this->saveProduct($product, $clean, $vendorId, $user->id, $changedFields);
                 $status = $isNew ? 'create' : 'update';
             } catch (\Throwable $e) {
                 $summary['failed']++;
@@ -239,30 +260,41 @@ class ProductImportService
                 $summary['updated']++;
             }
 
+            if (!empty($product->external_id)) {
+                $existingByExternalId[trim((string) $product->external_id)] = $product;
+            }
             $existingBySku[$skuKey] = $product;
+            if (!empty($product->sku)) {
+                $existingBySku[mb_strtolower((string) $product->sku, 'UTF-8')] = $product;
+            }
             unset($existingByTitle[$titleKey]);
 
-            $this->attachParentCollection($product, $clean, $rowNumber, $summary);
+            $this->attachCollection($product, $clean, $rowNumber, $summary);
 
             if (!empty($clean['video_url'])) {
                 $this->attachVideo($product, $clean, $rowNumber, $summary);
             }
 
-            if (!empty($clean['image_url'])) {
-                try {
-                    $this->syncImage($product, $clean['image_url']);
-                } catch (\Throwable $e) {
-                    $summary['warnings'][] = [
-                        'row'     => $rowNumber,
-                        'title'   => $clean['title'],
-                        'message' => trans('admin.Image import failed').': '.$e->getMessage(),
-                    ];
-                }
-            }
+            $this->queueImages($product, $clean, (int) $import->id);
 
             $this->trackChange($import->id, $beforeSnapshot, $product, $rowNumber, $isNew);
 
             $this->log($product->id, $status, $user->id);
+
+            if ($user->isVendor()) {
+                $uploadChanges = $this->externalUploadChanges($changedFields, $clean);
+
+                if ($isNew) {
+                    $this->externalUpload->markPending($product, ProductExternalUploadService::ACTION_CREATE, [], $user);
+                } elseif (!empty($uploadChanges)) {
+                    $this->externalUpload->markPending(
+                        $product,
+                        $this->externalUpload->resolveVendorAction($product),
+                        $uploadChanges,
+                        $user
+                    );
+                }
+            }
         }
 
         $import->processed_rows = $summary['created'] + $summary['updated'] + $summary['failed'];
@@ -305,6 +337,7 @@ class ProductImportService
 
         $validator = Validator::make($data, [
             'sku'         => 'required|string|max:100',
+            'external_sku' => 'nullable|string|max:100',
             'title'       => 'required|string|max:1000',
             'title_ar'    => 'nullable|string|max:1000',
             'description' => 'nullable|string',
@@ -313,10 +346,12 @@ class ProductImportService
             'quantity'    => 'required|integer|min:0',
             'status'      => 'nullable|in:0,1',
             'collection_name'   => 'nullable|string|max:255',
-            'collection_ref_id' => 'nullable|integer',
+            'collection_ref_id' => 'nullable|string|max:100',
             'source_id'         => 'nullable|string|max:100',
             'video_url'         => 'nullable|string|max:2048',
             'image_url'   => 'nullable|string|max:2048',
+            'image_urls'  => 'nullable|array',
+            'image_urls.*' => 'nullable|string|max:2048',
         ]);
 
         if ($validator->fails()) {
@@ -328,11 +363,22 @@ class ProductImportService
         $clean = $validator->validated();
         $skuKey = mb_strtolower($clean['sku'], 'UTF-8');
         $titleKey = mb_strtolower($clean['title'], 'UTF-8');
+        $sourceId = trim((string) ($clean['source_id'] ?? ''));
 
-        $product = Product::where('vendor_id', $vendorId)
-            ->whereNotNull('sku')
-            ->whereRaw('LOWER(sku) = ?', [$skuKey])
-            ->first();
+        $product = null;
+
+        if ($sourceId !== '') {
+            $product = Product::where('external_id', $sourceId)
+                ->where('vendor_id', $vendorId)
+                ->first();
+        }
+
+        if (!$product) {
+            $product = Product::where('vendor_id', $vendorId)
+                ->whereNotNull('sku')
+                ->whereRaw('LOWER(sku) = ?', [$skuKey])
+                ->first();
+        }
 
         if (!$product) {
             $product = Product::where('vendor_id', $vendorId)
@@ -350,8 +396,10 @@ class ProductImportService
         $isNew = $product === null;
         $beforeSnapshot = ($importId && !$isNew) ? $this->history->snapshotForChange((int) $importId, $product) : null;
 
+        $changedFields = [];
+
         try {
-            $product = $this->saveProduct($product, $clean, $vendorId, $user->id);
+            $product = $this->saveProduct($product, $clean, $vendorId, $user->id, $changedFields);
         } catch (\Throwable $e) {
             $result['message'] = $e->getMessage();
 
@@ -361,27 +409,32 @@ class ProductImportService
         $status = $isNew ? 'create' : 'update';
         $summary = ['warnings' => []];
 
-        $this->attachParentCollection($product, $clean, $rowNumber, $summary);
+        $this->attachCollection($product, $clean, $rowNumber, $summary);
 
         if (!empty($clean['video_url'])) {
             $this->attachVideo($product, $clean, $rowNumber, $summary);
         }
 
-        if (!empty($clean['image_url'])) {
-            try {
-                $this->syncImage($product, $clean['image_url']);
-            } catch (\Throwable $e) {
-                $summary['warnings'][] = [
-                    'row'     => $rowNumber,
-                    'title'   => $clean['title'],
-                    'message' => trans('admin.Image import failed') . ': ' . $e->getMessage(),
-                ];
-            }
-        }
+        $this->queueImages($product, $clean, $importId ? (int) $importId : null);
 
         $this->trackChange($importId, $beforeSnapshot, $product, $rowNumber, $isNew);
 
         $this->log($product->id, $status, $user->id);
+
+        if ($user->isVendor()) {
+            $uploadChanges = $this->externalUploadChanges($changedFields, $clean);
+
+            if ($isNew) {
+                $this->externalUpload->markPending($product, ProductExternalUploadService::ACTION_CREATE, [], $user);
+            } elseif (!empty($uploadChanges)) {
+                $this->externalUpload->markPending(
+                    $product,
+                    $this->externalUpload->resolveVendorAction($product),
+                    $uploadChanges,
+                    $user
+                );
+            }
+        }
 
         $result['status'] = $isNew ? 'created' : 'updated';
         $result['product_id'] = $product->id;
@@ -538,6 +591,13 @@ class ProductImportService
                 $addRowError($index, $rowNumber, trans('admin.The :field may not be greater than :max characters.', ['field' => 'vendorproviderid', 'max' => 100]));
             } else {
                 $vendorIds[$vendorId] = true;
+            }
+
+            // Optional leaf collection reference (refcollectionid).
+            $collectionId = $data['collection_external_id'] ?? null;
+
+            if ($collectionId !== null && mb_strlen((string) $collectionId, 'UTF-8') > 100) {
+                $addRowError($index, $rowNumber, trans('admin.The :field may not be greater than :max characters.', ['field' => 'refcollectionid', 'max' => 100]));
             }
 
             // Duplicates inside the same file.
@@ -719,6 +779,10 @@ class ProductImportService
             'status'             => 'nullable|in:0,1',
             'vendor_external_id' => 'required|string|max:100',
             'image_url'          => 'nullable|string|max:2048',
+            'image_urls'         => 'nullable|array',
+            'image_urls.*'       => 'nullable|string|max:2048',
+            'collection_external_id' => 'nullable|string|max:100',
+            'collection_name'    => 'nullable|string|max:255',
         ]);
 
         if ($validator->fails()) {
@@ -801,16 +865,18 @@ class ProductImportService
 
         $summary = ['warnings' => []];
 
-        if (!empty($clean['image_url'])) {
-            try {
-                $this->syncImage($product, $clean['image_url']);
-            } catch (\Throwable $e) {
-                $summary['warnings'][] = [
-                    'row'     => $rowNumber,
-                    'title'   => $clean['title'],
-                    'message' => trans('admin.Image import failed') . ': ' . $e->getMessage(),
-                ];
-            }
+        $collectionClean = [
+            'title'             => $clean['title'],
+            'collection_ref_id' => $clean['collection_external_id'] ?? null,
+            'collection_name'   => $clean['collection_name'] ?? null,
+        ];
+        $this->attachCollection($product, $collectionClean, $rowNumber, $summary);
+
+        $this->queueImages($product, $clean, $importId ? (int) $importId : null);
+
+        // The row came from the external system, so any pending vendor upload is resolved.
+        if ($product->isPendingExternalUpload()) {
+            $this->externalUpload->markCompleted($product, $user);
         }
 
         $this->trackChange($importId, $beforeSnapshot, $product, $rowNumber, $isNew);
@@ -852,6 +918,9 @@ class ProductImportService
             'status'             => null,
             'vendor_external_id' => null,
             'image_url'          => null,
+            'image_urls'         => [],
+            'collection_external_id' => null,
+            'collection_name'    => null,
         ];
 
         foreach ($aliases as $field => $keys) {
@@ -863,6 +932,15 @@ class ProductImportService
             }
         }
 
+        $normalized['image_urls'] = $this->extractImageUrls($row);
+        if (!$normalized['image_urls']) {
+            $fallbackImage = $this->nullIfBlank($normalized['image_url'] ?? null);
+            if ($fallbackImage !== null) {
+                $normalized['image_urls'] = [$fallbackImage];
+            }
+        }
+        $normalized['image_url'] = $normalized['image_urls'][0] ?? null;
+
         $normalized['external_id'] = $this->nullIfBlank($normalized['external_id']);
         $normalized['external_sku'] = mb_strtoupper(trim((string) $normalized['external_sku']), 'UTF-8');
         $normalized['title'] = trim((string) $normalized['title']);
@@ -871,8 +949,10 @@ class ProductImportService
         $normalized['description_ar'] = $this->nullIfBlank($normalized['description_ar']);
         $normalized['image_url'] = $this->nullIfBlank($normalized['image_url']);
         $normalized['vendor_external_id'] = $this->nullIfBlank($normalized['vendor_external_id']);
+        $normalized['collection_name'] = $this->nullIfBlank($normalized['collection_name']);
+        $normalized['collection_external_id'] = $this->normalizeExternalRefId($normalized['collection_external_id'] ?? null);
 
-        foreach (['title_ar', 'description', 'description_ar', 'image_url', 'vendor_external_id'] as $field) {
+        foreach (['title_ar', 'description', 'description_ar', 'image_url', 'vendor_external_id', 'collection_name'] as $field) {
             if ($normalized[$field] !== null) {
                 $normalized[$field] = trim((string) $normalized[$field]);
             }
@@ -919,6 +999,7 @@ class ProductImportService
                 'quantity'     => (int) $data['quantity'],
                 'external_id'  => $data['external_id'],
                 'external_sku' => $data['external_sku'],
+                'external_collection_id' => $data['collection_external_id'] ?? null,
             ];
 
             if (($data['status'] ?? null) !== null) {
@@ -946,18 +1027,70 @@ class ProductImportService
 
     /**
      * Create or update a product row inside a transaction.
+     *
+     * @param  array<int, string>|null  $changedFields  Receives the attributes changed by the save.
      */
-    private function saveProduct(?Product $product, array $data, $vendorId, $userId)
+    private function saveProduct(?Product $product, array $data, $vendorId, $userId, &$changedFields = null)
     {
-        return DB::transaction(function () use ($product, $data, $vendorId, $userId) {
+        if (!is_array($changedFields)) {
+            $changedFields = [];
+        }
+
+        // The source sheet productid and sku are stored as the external
+        // identifiers. Never steal an identifier owned by another product
+        // and never overwrite an existing external link with a different id.
+        $sourceId = trim((string) ($data['source_id'] ?? ''));
+        $externalSku = trim((string) ($data['external_sku'] ?? ''));
+
+        if ($sourceId !== '') {
+            $externalOwner = Product::where('external_id', $sourceId)->first();
+
+            if ($externalOwner && (!$product || (int) $externalOwner->id !== (int) $product->id)) {
+                throw new \RuntimeException(trans('admin.Product conflict: external ID is linked to another product.'));
+            }
+
+            if ($product && !empty($product->external_id) && (string) $product->external_id !== $sourceId) {
+                throw new \RuntimeException(trans('admin.Product conflict: SKU belongs to a product linked to another external ID.'));
+            }
+        }
+
+        if ($externalSku !== '') {
+            $skuKey = mb_strtolower($externalSku, 'UTF-8');
+            $skuOwner = Product::where(function ($query) use ($externalSku, $skuKey) {
+                $query->where('external_sku', $externalSku)
+                    ->orWhereRaw('LOWER(sku) = ?', [$skuKey]);
+            })->first();
+
+            if ($skuOwner && (!$product || (int) $skuOwner->id !== (int) $product->id)) {
+                throw new \RuntimeException(trans('admin.Product conflict: external SKU is linked to another product.'));
+            }
+        }
+
+        return DB::transaction(function () use ($product, $data, $vendorId, $userId, $sourceId, $externalSku, &$changedFields) {
             $attributes = [
                 'vendor_id'   => $vendorId,
-                'sku'         => $data['sku'],
                 'title'       => $data['title'],
                 'description' => $data['description'] ?? null,
                 'price'       => $data['price'],
                 'quantity'    => (int) $data['quantity'],
+                'external_collection_id' => $data['collection_ref_id'] ?? null,
             ];
+
+            // Keep Lyvo's own product SKU stable for linked products; only set
+            // it when the product is new or did not have a SKU yet.
+            if (!$product || trim((string) $product->sku) === '') {
+                $attributes['sku'] = $data['sku'];
+            }
+
+            // Persist the source sheet productid and sku as external identifiers.
+            // Rows without an external id / sku keep any existing link.
+            if ($sourceId !== '') {
+                $attributes['external_id'] = $sourceId;
+            }
+
+            if ($externalSku !== '') {
+                $attributes['external_sku'] = $externalSku;
+            }
 
             // Only overwrite the status when the row actually provides one.
             if (($data['status'] ?? null) !== null) {
@@ -965,14 +1098,17 @@ class ProductImportService
             }
 
             if ($product) {
-                $product->fill($attributes)->save();
+                $product->fill($attributes);
+                $changedFields = array_keys($product->getDirty());
+                $product->save();
             } else {
                 $product = Product::create($attributes + [
                     'created_by' => $userId,
                 ]);
+                $changedFields = array_keys($attributes);
             }
 
-            $this->saveTranslation($product, $data);
+            $this->saveTranslation($product, $data, $changedFields);
 
             return $product;
         });
@@ -983,7 +1119,7 @@ class ProductImportService
      *
      * Rows without translation columns never touch an existing translation.
      */
-    private function saveTranslation(Product $product, array $data)
+    private function saveTranslation(Product $product, array $data, &$changedFields = null)
     {
         $title = trim((string) ($data['title_ar'] ?? ''));
         $description = trim((string) ($data['description_ar'] ?? ''));
@@ -992,6 +1128,10 @@ class ProductImportService
             return;
         }
 
+        $existing = $product->translations()->where('locale', 'ar')->first();
+        $beforeTitle = $existing ? trim((string) $existing->title) : '';
+        $beforeDescription = $existing ? trim((string) $existing->description) : '';
+
         $product->translations()->updateOrCreate(
             ['locale' => 'ar'],
             [
@@ -999,6 +1139,47 @@ class ProductImportService
                 'description' => $description !== '' ? $description : null,
             ]
         );
+
+        if (is_array($changedFields)) {
+            if ($beforeTitle !== $title) {
+                $changedFields[] = 'title_ar';
+            }
+
+            if ($beforeDescription !== $description) {
+                $changedFields[] = 'description_ar';
+            }
+        }
+    }
+
+    /**
+     * Map internal changed attributes to external-upload change keys.
+     *
+     * @param  array<int, string>  $changedFields
+     * @return array<int, string>
+     */
+    private function externalUploadChanges(array $changedFields, array $clean): array
+    {
+        $map = [
+            'sku'                    => 'sku',
+            'title'                  => 'title',
+            'description'            => 'description',
+            'title_ar'               => 'title_ar',
+            'description_ar'         => 'description_ar',
+            'price'                  => 'price',
+            'quantity'               => 'quantity',
+            'status'                 => 'status',
+            'external_collection_id' => 'collections',
+        ];
+
+        $changes = [];
+
+        foreach ($changedFields as $field) {
+            if (isset($map[$field])) {
+                $changes[] = $map[$field];
+            }
+        }
+
+        return array_values(array_unique($changes));
     }
 
     /**
@@ -1032,6 +1213,7 @@ class ProductImportService
 
         $normalized = [
             'sku'            => '',
+            'external_sku'   => null,
             'title'          => '',
             'title_ar'       => null,
             'description'    => null,
@@ -1044,6 +1226,7 @@ class ProductImportService
             'source_id'         => null,
             'video_url'         => null,
             'image_url'      => null,
+            'image_urls'     => [],
         ];
 
         foreach ($aliases as $field => $keys) {
@@ -1055,7 +1238,18 @@ class ProductImportService
             }
         }
 
+        $normalized['image_urls'] = $this->extractImageUrls($row);
+        if (!$normalized['image_urls']) {
+            $fallbackImage = $this->nullIfBlank($normalized['image_url'] ?? null);
+            if ($fallbackImage !== null) {
+                $normalized['image_urls'] = [$fallbackImage];
+            }
+        }
+        $normalized['image_url'] = $normalized['image_urls'][0] ?? null;
+
         $normalized['sku'] = mb_strtoupper(trim((string) $normalized['sku']), 'UTF-8');
+        // Keep the SKU exactly as sent by the source system (before any local fallback).
+        $normalized['external_sku'] = $normalized['sku'] === '' ? null : $normalized['sku'];
         $normalized['title'] = trim((string) $normalized['title']);
         $normalized['title_ar'] = $this->nullIfBlank($normalized['title_ar']);
         $normalized['description'] = $this->nullIfBlank($normalized['description']);
@@ -1093,9 +1287,7 @@ class ProductImportService
         }
 
         $refId = $normalized['collection_ref_id'] ?? null;
-        $normalized['collection_ref_id'] = ($refId !== null && trim((string) $refId) !== '' && is_numeric($refId))
-            ? (int) $refId
-            : null;
+        $normalized['collection_ref_id'] = $this->normalizeExternalRefId($refId);
 
         // Source sheets without a SKU fall back to their product id (P-{id}).
         if ($normalized['sku'] === '' && !empty($normalized['source_id'])) {
@@ -1137,25 +1329,37 @@ class ProductImportService
     }
 
     /**
-     * Link the product to the parent collection referenced by the row
-     * (collectionname / refcollectionid columns of source sheets).
+     * Link the product to the imported collection whose external id matches
+     * the row's refcollectionid. Taxonomy is never guessed or created here:
+     * an unknown reference only produces a warning and the product is
+     * imported without a link.
      */
-    private function attachParentCollection(Product $product, array $clean, $rowNumber, array &$summary)
+    private function attachCollection(Product $product, array $clean, $rowNumber, array &$summary)
     {
-        if (empty($clean['collection_name']) && empty($clean['collection_ref_id'])) {
+        $refId = $this->normalizeExternalRefId($clean['collection_ref_id'] ?? $clean['collection_external_id'] ?? null);
+
+        if ($refId === null) {
             return;
         }
 
         try {
-            $parentId = $this->resolveParentCollectionId($clean);
+            $collectionId = $this->resolveCollectionId($refId);
 
-            if ($parentId) {
-                $product->parentCollections()->syncWithoutDetaching([$parentId]);
+            if ($collectionId) {
+                $product->collections()->syncWithoutDetaching([$collectionId]);
+
+                return;
             }
+
+            $summary['warnings'][] = [
+                'row'     => $rowNumber,
+                'title'   => (string) ($clean['title'] ?? ''),
+                'message' => trans('admin.Collection not found for refcollectionid :id', ['id' => $refId]),
+            ];
         } catch (\Throwable $e) {
             $summary['warnings'][] = [
                 'row'     => $rowNumber,
-                'title'   => $clean['title'],
+                'title'   => (string) ($clean['title'] ?? ''),
                 'message' => trans('admin.Collection import failed') . ': ' . $e->getMessage(),
             ];
         }
@@ -1198,117 +1402,35 @@ class ProductImportService
     }
 
     /**
-     * Resolve a source collection reference to one of our parent collections:
-     * exact English name, then keyword mapping, then the reference id, and
-     * finally creation under the guessed collection with that explicit id.
+     * Resolve the imported collection (level 3) by its external id only.
+     * Name matching is intentionally not used.
      */
-    private function resolveParentCollectionId(array $clean)
+    private function resolveCollectionId($refId)
     {
-        $name = trim((string) ($clean['collection_name'] ?? ''));
-        $refId = $clean['collection_ref_id'] ?? null;
-        $maps = $this->parentCollectionMaps();
-
-        if ($name !== '' && isset($maps['byName'][mb_strtolower($name, 'UTF-8')])) {
-            return $maps['byName'][mb_strtolower($name, 'UTF-8')];
-        }
-
-        $keywordParents = [
-            'mattress' => 'Furniture',
-            'chair'    => 'Furniture',
-            'table'    => 'Furniture',
-            'light'    => 'Lighting',
-            'lamp'     => 'Lighting',
-            'kitchen'  => 'Cookware',
-        ];
-
-        if ($name !== '') {
-            $lowerName = mb_strtolower($name, 'UTF-8');
-
-            foreach ($keywordParents as $keyword => $parentName) {
-                if (Str::contains($lowerName, $keyword) && isset($maps['byName'][mb_strtolower($parentName, 'UTF-8')])) {
-                    return $maps['byName'][mb_strtolower($parentName, 'UTF-8')];
-                }
-            }
-        }
-
-        if ($refId && isset($maps['byId'][(int) $refId])) {
-            return (int) $refId;
-        }
-
-        if ($refId && $name !== '') {
-            $collection = $this->guessCollectionForName($name);
-
-            if ($collection) {
-                $created = ParentCollection::create([
-                    'id'            => (int) $refId,
-                    'collection_id' => $collection->id,
-                    'status'        => 1,
-                    'en'            => ['name' => $name],
-                    'ar'            => ['name' => $name],
-                ]);
-
-                $maps = $this->parentCollectionMaps(true);
-                $maps['byId'][(int) $refId] = $created->id;
-                $maps['byName'][mb_strtolower($name, 'UTF-8')] = $created->id;
-                $this->parentCollectionMapsData = $maps;
-
-                return $created->id;
-            }
-        }
-
-        return null;
+        return Collection::where('external_id', (string) $refId)->value('id');
     }
 
-    private function parentCollectionMaps($forceRefresh = false)
+    /**
+     * Normalize an external taxonomy reference (refcollectionid) to a plain
+     * string, keeping numeric ids stable whether Excel sent a number or text.
+     */
+    private function normalizeExternalRefId($value)
     {
-        if (!$forceRefresh && $this->parentCollectionMapsData !== null) {
-            return $this->parentCollectionMapsData;
+        if ($value === null) {
+            return null;
         }
 
-        $byName = [];
-        $byId = [];
-
-        foreach (ParentCollection::withTrashed()->with('translations')->get() as $parentCollection) {
-            $byId[$parentCollection->id] = $parentCollection->id;
-
-            if ($parentCollection->deleted_at) {
-                continue;
-            }
-
-            $englishName = $parentCollection->translate('en')->name ?? null;
-
-            if ($englishName) {
-                $byName[mb_strtolower(trim((string) $englishName), 'UTF-8')] = $parentCollection->id;
-            }
+        if (is_float($value) && is_finite($value) && floor($value) == $value) {
+            return (string) (int) $value;
         }
 
-        return $this->parentCollectionMapsData = ['byName' => $byName, 'byId' => $byId];
-    }
-
-    private function guessCollectionForName($name)
-    {
-        $lowerName = mb_strtolower((string) $name, 'UTF-8');
-
-        $guesses = [
-            'kitchen' => 'Kitchen',
-        ];
-
-        $collectionName = null;
-
-        foreach ($guesses as $keyword => $candidate) {
-            if (Str::contains($lowerName, $keyword)) {
-                $collectionName = $candidate;
-                break;
-            }
+        if (is_int($value)) {
+            return (string) $value;
         }
 
-        if ($collectionName === null) {
-            $collectionName = 'Home Decor';
-        }
+        $value = trim((string) $value);
 
-        return Collection::whereHas('translations', function ($query) use ($collectionName) {
-            $query->where('locale', 'en')->where('name', $collectionName);
-        })->first();
+        return $value === '' ? null : $value;
     }
 
     private function nullIfBlank($value)
@@ -1346,123 +1468,102 @@ class ProductImportService
     }
 
     /**
-     * Download the remote image (if needed) and store it as the primary image.
+     * Queue every image URL found on the row for asynchronous download.
      */
-    private function syncImage(Product $product, $url)
+    private function queueImages(Product $product, array $clean, $importId = null)
     {
-        if (!$this->isSafeImageUrl($url)) {
-            throw new \RuntimeException(trans('admin.Invalid or unsafe image URL'));
+        $urls = (array) ($clean['image_urls'] ?? []);
+
+        if (!$urls && !empty($clean['image_url'])) {
+            $urls = [$clean['image_url']];
         }
 
-        $primary = $product->images()->where('is_primary', true)->first();
-
-        if ($primary && $primary->source_url === $url) {
-            return; // Already imported from the same URL.
+        if (!$urls) {
+            return;
         }
 
-        $response = Http::timeout(20)->get($url);
-
-        if (!$response->successful()) {
-            throw new \RuntimeException(trans('admin.Unable to download the image'));
-        }
-
-        $effectiveUri = $response->effectiveUri();
-
-        if ($effectiveUri && !$this->isSafeImageUrl((string) $effectiveUri)) {
-            throw new \RuntimeException(trans('admin.Invalid or unsafe image URL'));
-        }
-
-        $body = $response->body();
-
-        if (strlen($body) > self::MAX_IMAGE_BYTES) {
-            throw new \RuntimeException(trans('admin.Image is too large'));
-        }
-
-        $info = @getimagesizefromstring($body);
-
-        if (!$info || empty($info[2])) {
-            throw new \RuntimeException(trans('admin.Invalid image file'));
-        }
-
-        $extensions = [
-            IMAGETYPE_JPEG => 'jpg',
-            IMAGETYPE_PNG  => 'png',
-            IMAGETYPE_GIF  => 'gif',
-            IMAGETYPE_BMP  => 'bmp',
-        ];
-
-        if (defined('IMAGETYPE_WEBP')) {
-            $extensions[IMAGETYPE_WEBP] = 'webp';
-        }
-
-        if (!isset($extensions[$info[2]])) {
-            throw new \RuntimeException(trans('admin.Unsupported image type'));
-        }
-
-        $extension = $extensions[$info[2]];
-        $path = ProductImageNaming::path($product->sku, $extension, $primary ? $primary->path : null);
-
-        Storage::disk('public')->put($path, $body);
-
-        DB::transaction(function () use ($product, $url, $path, $body, $info) {
-            $primary = $product->images()->where('is_primary', true)->first();
-
-            $attributes = [
-                'path'          => $path,
-                'original_name' => basename((string) parse_url($url, PHP_URL_PATH)) ?: basename($path),
-                'mime_type'     => image_type_to_mime_type($info[2]),
-                'size'          => strlen($body),
-                'is_primary'    => true,
-                'source_url'    => $url,
-            ];
-
-            if ($primary) {
-                if ($primary->path !== $path) {
-                    Storage::disk('public')->delete($primary->path);
-                }
-
-                $primary->update($attributes);
-            } else {
-                $product->images()->create($attributes + ['sort_order' => 0]);
-            }
-
-            $product->image = $path;
-            $product->save();
-        });
+        $this->imageImports->queueForProduct(
+            $product,
+            $urls,
+            $importId ? (int) $importId : null
+        );
     }
 
     /**
-     * Only allow public http(s) URLs to reduce SSRF risk.
+     * Collect every image URL from image columns and split comma / semicolon /
+     * newline separated values inside a cell.
+     *
+     * @return array<int, string>
      */
-    private function isSafeImageUrl($url)
+    private function extractImageUrls(array $row): array
     {
-        if (!filter_var($url, FILTER_VALIDATE_URL)) {
+        $urls = [];
+
+        foreach ($row as $key => $value) {
+            if (!$this->isImageColumnKey((string) $key)) {
+                continue;
+            }
+
+            $this->appendImageUrls($urls, $value);
+        }
+
+        return array_values(array_unique($urls));
+    }
+
+    private function appendImageUrls(array &$urls, $value): void
+    {
+        if (is_array($value)) {
+            foreach ($value as $item) {
+                $this->appendImageUrls($urls, $item);
+            }
+
+            return;
+        }
+
+        $parts = preg_split('/[\r\n,;،]+/u', (string) $value) ?: [];
+
+        foreach ($parts as $part) {
+            $part = trim($part);
+
+            if ($part !== '') {
+                $urls[] = $part;
+            }
+        }
+    }
+
+    /**
+     * Detect a single image column or numbered extra image columns
+     * (image_url, image_url_2, image_1, MainImageLink2, gallery_image_3 ...).
+     */
+    private function isImageColumnKey(string $key): bool
+    {
+        $key = trim(mb_strtolower($key, 'UTF-8'));
+
+        if ($key === '') {
             return false;
         }
 
-        $parts = parse_url($url);
-        $scheme = strtolower($parts['scheme'] ?? '');
-        $host = $parts['host'] ?? '';
-
-        if (!in_array($scheme, ['http', 'https'], true) || $host === '') {
-            return false;
+        if (in_array($key, ['رابط الصورة', 'الصورة', 'روابط الصور', 'الصور'], true)) {
+            return true;
         }
 
-        if (in_array(strtolower($host), ['localhost', '127.0.0.1', '::1'], true)) {
-            return false;
+        if (preg_match('/^(روابط|رابط)?\s*(ال)?صور(ة)?\s*\d*$/u', $key)) {
+            return true;
         }
 
-        $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : gethostbyname($host);
+        $compact = str_replace([' ', '_', '-'], '', $key);
 
-        if (!filter_var($ip, FILTER_VALIDATE_IP)) {
-            return false;
+        if (in_array($compact, [
+            'image', 'images', 'imageurl', 'imageurls', 'imagelink', 'imagelinks',
+            'mainimage', 'mainimages', 'mainimageurl', 'mainimageurls',
+            'mainimagelink', 'mainimagelinks', 'galleryimage', 'galleryimages',
+            'extraimage', 'extraimages', 'additionalimage', 'additionalimages',
+            'productimage', 'productimages', 'productimagelink', 'subimage', 'subimages',
+        ], true)) {
+            return true;
         }
 
-        return (bool) filter_var(
-            $ip,
-            FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
-        );
+        return (bool) preg_match('/^(image|mainimage|galleryimage|extraimage|additionalimage|productimage|subimage)(url|urls|link|links)?\d+$/', $compact);
     }
 
     /**
