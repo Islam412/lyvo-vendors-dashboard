@@ -16,6 +16,18 @@ use Illuminate\Support\Str;
 class MultivendorSeeder extends Seeder
 {
     /**
+     * Whether seeded products try to download remote picsum photos. When
+     * disabled, local GD placeholders are generated instead (used by dummy
+     * data generation from the dashboard).
+     */
+    protected bool $downloadRemoteImages;
+
+    public function __construct(bool $downloadRemoteImages = true)
+    {
+        $this->downloadRemoteImages = $downloadRemoteImages;
+    }
+
+    /**
      * Seed vendors with their login accounts, product permissions and products.
      *
      * @return void
@@ -165,7 +177,7 @@ class MultivendorSeeder extends Seeder
 
         $paletteIndex = ($vendorIndex * 8 + $productIndex) % count($palettes);
         $primaryPath = null;
-        $useRemote = true;
+        $useRemote = $this->downloadRemoteImages;
 
         foreach ([0, 1] as $variant) {
             $content = null;

@@ -4,26 +4,42 @@ namespace App\Http\Controllers\Dashboard;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use App\Services\DummyDataService;
+use App\Services\SystemResetService;
 use App\Support\Appearance;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\Rule;
 
 class SettingController extends Controller
 {
-    public function __construct()
+    protected SystemResetService $systemResetService;
+
+    protected DummyDataService $dummyDataService;
+
+    public function __construct(SystemResetService $systemResetService, DummyDataService $dummyDataService)
     {
+        $this->systemResetService = $systemResetService;
+        $this->dummyDataService = $dummyDataService;
+
         $this->middleware('permissionMiddleware:read-settings')->only(['edit']);
-        $this->middleware('permissionMiddleware:update-settings')->only(['update']);
+        $this->middleware('permissionMiddleware:update-settings')
+            ->only(['update', 'resetSystem', 'generateDummyData']);
     }
 
     public function edit(){
         $setting = Setting::first();
         $appearance = Appearance::settings();
+        $user = auth('user')->user();
 
         return view('Dashboard.settings.edit', [
             'data' => $setting,
             'appearance' => $appearance,
             'appearanceConfig' => config('appearance'),
+            'systemResetGroups' => $this->systemResetService->groups(),
+            'systemResetStats' => $this->systemResetService->stats($user ? (int) $user->id : null),
+            'canManageSystem' => $user ? $user->has_permission('update-settings') : false,
+            'dummyDataCounts' => $this->dummyDataService->counts(),
         ]);
     }
 
@@ -108,5 +124,74 @@ class SettingController extends Controller
         Appearance::flush();
 
         return redirect(route('dashboard.settings.edit'))->with('success', 'success');
+    }
+
+    /**
+     * Selectively wipe system data groups from the settings page.
+     */
+    public function resetSystem(Request $request)
+    {
+        $validated = $request->validate([
+            'groups'        => ['required', 'array', 'min:1'],
+            'groups.*'      => ['string', Rule::in($this->systemResetService->groupKeys())],
+            'confirm_reset' => ['required', 'string', Rule::in(['RESET'])],
+        ], [
+            'groups.required'         => trans('admin.system_tools.groups_required'),
+            'groups.min'              => trans('admin.system_tools.groups_required'),
+            'confirm_reset.required'  => trans('admin.system_tools.confirm_required'),
+            'confirm_reset.in'        => trans('admin.system_tools.confirm_invalid'),
+        ]);
+
+        $user = auth('user')->user();
+
+        $result = $this->systemResetService->reset(
+            $validated['groups'],
+            $user ? (int) $user->id : null
+        );
+
+        if (empty($result['success'])) {
+            return redirect(route('dashboard.settings.edit'))
+                ->withInput()
+                ->with('error', (string) $result['message']);
+        }
+
+        return redirect(route('dashboard.settings.edit'))
+            ->with('success', trans('admin.system_tools.reset_done'))
+            ->with('system_tool_report', [
+                'type'   => 'reset',
+                'tables' => $result['report']['tables'] ?? [],
+                'files'  => $result['report']['files'] ?? [],
+            ]);
+    }
+
+    /**
+     * Generate the built-in demo dataset, optionally wiping data first.
+     */
+    public function generateDummyData(Request $request)
+    {
+        $request->validate([
+            'replace_existing' => ['nullable', 'boolean'],
+        ]);
+
+        $user = auth('user')->user();
+
+        $result = $this->dummyDataService->generate(
+            $request->boolean('replace_existing'),
+            $user ? (int) $user->id : null
+        );
+
+        if (empty($result['success'])) {
+            return redirect(route('dashboard.settings.edit'))
+                ->withInput()
+                ->with('error', (string) $result['message']);
+        }
+
+        return redirect(route('dashboard.settings.edit'))
+            ->with('success', trans('admin.system_tools.dummy.done'))
+            ->with('system_tool_report', [
+                'type'    => 'dummy',
+                'created' => $result['created'] ?? [],
+                'reset'   => $result['reset_report'] ?? null,
+            ]);
     }
 }

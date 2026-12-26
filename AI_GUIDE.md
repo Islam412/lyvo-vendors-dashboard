@@ -113,6 +113,15 @@ When adding an appearance option:
 4. Add validation/persistence in `SettingController`.
 5. Test saving, reloading dashboard, and reloading the login page in both locales.
 
+## System Tools (Selective Reset & Dummy Data)
+`Dashboard/settings/edit.blade.php` contains a `#system-tools` card (shown only when the user has `update-settings`) with two server-backed tools:
+- **Selective reset**: choose one or more data groups (`products`, `taxonomy`, `vendors`, `imports`, `activity`, `users`), type `RESET`, then confirm. Handled by `App\Services\SystemResetService` via `POST /dashboard/settings/system-tools/reset` (`dashboard.settings.system-tools.reset`).
+- **Dummy / demo data**: generates the built-in dataset (5 vendors with login users, 40 products with local placeholder images, and the taxonomy tree) via `App\Services\DummyDataService`; the optional `replace_existing` flag wipes all selectable groups first. Handled by `POST /dashboard/settings/system-tools/dummy-data` (`dashboard.settings.system-tools.dummy-data`).
+- Both actions require `update-settings`. Superadmin accounts (flag `super=1` or `superadmin` role), the current user, settings, roles, permissions and superadmin tokens/media are always preserved. Reset aborts when no superadmin exists.
+- CLI equivalent: `php artisan system:reset` keeps the same wipe-all behavior while supporting `--only=`, `--keep=`, `--dry-run` and `--force`.
+- Group metadata/labels live in `SystemResetService::groups()` and `resources/lang/{en,ar}/admin.php` under `system_tools`; last-operation summaries are flashed as `system_tool_report`.
+- `DummyDataService` runs `MultivendorSeeder(false)` (local GD placeholder images, no remote picsum downloads) followed by `TaxonomySeeder`; `MultivendorSeeder` keeps its default `downloadRemoteImages = true` for CLI seeding.
+
 ## Footer & Credits
 `resources/views/Dashboard/includes/footer.blade.php` contains:
 - Brand mark/name, tagline and copyright `© Lyvo`.

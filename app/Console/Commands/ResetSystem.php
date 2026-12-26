@@ -2,13 +2,8 @@
 
 namespace App\Console\Commands;
 
-use App\Models\User;
-use App\Services\ProductImageNaming;
+use App\Services\SystemResetService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 
 class ResetSystem extends Command
 {
@@ -19,245 +14,137 @@ class ResetSystem extends Command
      */
     protected $signature = 'system:reset
                             {--force : Skip the confirmation prompt}
-                            {--dry-run : Show what would be deleted without deleting anything}';
+                            {--dry-run : Show what would be deleted without deleting anything}
+                            {--only= : Comma-separated groups to wipe (products,taxonomy,vendors,imports,activity,users)}
+                            {--keep= : Comma-separated groups to keep}';
 
     /**
      * The console command description.
      *
      * @var string
      */
-    protected $description = 'Wipe all application data (vendors, products, catalog, imports, logs, ...) and keep only superadmin accounts';
+    protected $description = 'Wipe application data (vendors, products, catalog, imports, logs, ...) while keeping superadmin accounts; supports selective groups';
 
     /**
      * Execute the console command.
      *
      * @return int
      */
-    public function handle()
+    public function handle(SystemResetService $resetService)
     {
-        $superAdminIds = User::withTrashed()
-            ->where(function ($query) {
-                $query->where('super', 1)
-                    ->orWhereHas('roles', function ($role) {
-                        $role->where('name', 'superadmin');
-                    });
-            })
-            ->pluck('id')
-            ->map(function ($id) {
-                return (int) $id;
-            })
-            ->unique()
-            ->values()
-            ->all();
-
-        if (empty($superAdminIds)) {
+        if (empty($resetService->superAdminIds())) {
             $this->error('No superadmin account found. Aborting: the system will not be wiped without a superadmin.');
 
+            return 1;
+        }
+
+        $groups = $this->selectedGroups($resetService->groupKeys());
+
+        if ($groups === null) {
             return 1;
         }
 
         $dryRun = (bool) $this->option('dry-run');
 
         if (!$dryRun && !$this->option('force')
-            && !$this->confirm('This will permanently delete all data except superadmin accounts. Continue?')) {
+            && !$this->confirm(
+                'This will permanently delete selected data (' . implode(', ', $groups) . ') except superadmin accounts. Continue?'
+            )) {
             $this->warn('Aborted.');
 
             return 0;
         }
 
-        $counts = [];
-        $mediaToDelete = collect();
+        $result = $resetService->reset($groups, null, $dryRun);
 
-        DB::transaction(function () use (&$counts, &$mediaToDelete, $superAdminIds, $dryRun) {
-            // Child tables first so foreign keys never block the wipe.
-            $tables = [
-                'product_import_items',
-                'product_imports',
-                'product_videos',
-                'product_images',
-                'product_translations',
-                'collection_product',
-                'collections_translations',
-                'collections',
-                'parent_collections_translations',
-                'parent_collections',
-                'categories_translations',
-                'categories',
-                'products',
-                'vendors',
-                'activity_log',
-                'notifications',
-                'password_resets',
-                'jobs',
-                'failed_jobs',
-                'websockets_statistics_entries',
-            ];
+        if (empty($result['success'])) {
+            $this->error((string) $result['message']);
 
-            foreach ($tables as $table) {
-                if (!Schema::hasTable($table)) {
-                    continue;
-                }
-
-                $counts[$table] = DB::table($table)->count();
-
-                if (!$dryRun) {
-                    DB::table($table)->delete();
-                }
-            }
-
-            // User-owned pivot rows: keep only the superadmin ones.
-            foreach (['role_user', 'permission_user'] as $table) {
-                if (!Schema::hasTable($table)) {
-                    continue;
-                }
-
-                $query = DB::table($table)->whereNotIn('user_id', $superAdminIds);
-                $counts[$table] = (clone $query)->count();
-
-                if (!$dryRun) {
-                    $query->delete();
-                }
-            }
-
-            // Temporary login tokens: keep the superadmin tokens.
-            if (Schema::hasTable('personal_access_tokens')) {
-                $query = DB::table('personal_access_tokens')->where(function ($query) use ($superAdminIds) {
-                    $query->where('tokenable_type', '!=', User::class)
-                        ->orWhereNull('tokenable_type')
-                        ->orWhereNotIn('tokenable_id', $superAdminIds);
-                });
-
-                $counts['personal_access_tokens'] = (clone $query)->count();
-
-                if (!$dryRun) {
-                    $query->delete();
-                }
-            }
-
-            // Legacy polymorphic images: keep the superadmin ones.
-            if (Schema::hasTable('images')) {
-                $query = DB::table('images')->where(function ($query) use ($superAdminIds) {
-                    $query->where('imageable_type', '!=', User::class)
-                        ->orWhereNull('imageable_type')
-                        ->orWhereNotIn('imageable_id', $superAdminIds);
-                });
-
-                $counts['images'] = (clone $query)->count();
-
-                if (!$dryRun) {
-                    $query->delete();
-                }
-            }
-
-            // Spatie media: keep the superadmin files/records.
-            if (Schema::hasTable('media')) {
-                $mediaToDelete = DB::table('media')->get()->reject(function ($media) use ($superAdminIds) {
-                    return $this->isSuperAdminOwned($media->model_type, $media->model_id, $superAdminIds);
-                })->values();
-
-                $counts['media'] = $mediaToDelete->count();
-
-                if (!$dryRun && $mediaToDelete->isNotEmpty()) {
-                    DB::table('media')->whereIn('id', $mediaToDelete->pluck('id')->all())->delete();
-                }
-            }
-
-            // Finally remove every user except superadmins.
-            $usersQuery = DB::table('users')->whereNotIn('id', $superAdminIds);
-            $counts['users'] = (clone $usersQuery)->count();
-
-            if (!$dryRun) {
-                $usersQuery->delete();
-            }
-        });
+            return 1;
+        }
 
         if ($dryRun) {
             $this->info('Dry run: nothing was deleted.');
         } else {
-            $this->info('System reset completed. Kept superadmin user id(s): ' . implode(', ', $superAdminIds));
-
-            $this->deleteFiles($mediaToDelete);
+            $this->info(
+                'System reset completed (groups: ' . implode(', ', $groups) . '). Kept superadmin user id(s): '
+                . implode(', ', $resetService->superAdminIds())
+            );
         }
+
+        $tables = (array) ($result['report']['tables'] ?? []);
 
         $this->table(
             ['Table', $dryRun ? 'Rows to delete' : 'Rows deleted'],
-            collect($counts)->map(function ($count, $table) {
+            collect($tables)->map(function ($count, $table) {
                 return [$table, $count];
             })->values()->all()
         );
+
+        if (!$dryRun) {
+            $files = (array) ($result['report']['files'] ?? []);
+
+            $this->table(
+                ['Files', 'Deleted'],
+                collect($files)->map(function ($count, $group) {
+                    return [$group, $count];
+                })->values()->all()
+            );
+        }
 
         return 0;
     }
 
     /**
-     * Check whether a polymorphic record belongs to a superadmin user.
+     * Parse --only / --keep options into a valid group list.
+     *
+     * @param  array<int, string> $allGroups
+     * @return array<int, string>|null
      */
-    private function isSuperAdminOwned(?string $type, $id, array $superAdminIds): bool
+    private function selectedGroups(array $allGroups): ?array
     {
-        return $type === User::class && in_array((int) $id, $superAdminIds, true);
+        $groups = $allGroups;
+
+        $only = $this->parseList($this->option('only'));
+        $keep = $this->parseList($this->option('keep'));
+
+        $unknown = array_values(array_diff(array_unique(array_merge($only, $keep)), $allGroups));
+
+        if ($unknown) {
+            $this->error('Unknown group(s): ' . implode(', ', $unknown) . '. Available: ' . implode(', ', $allGroups));
+
+            return null;
+        }
+
+        if ($only) {
+            $groups = array_values(array_intersect($groups, $only));
+        }
+
+        if ($keep) {
+            $groups = array_values(array_diff($groups, $keep));
+        }
+
+        if (empty($groups)) {
+            $this->error('No data groups selected to wipe.');
+
+            return null;
+        }
+
+        return $groups;
     }
 
     /**
-     * Delete product images, vendor logos, user avatars and media files.
+     * @return array<int, string>
      */
-    private function deleteFiles($mediaToDelete): void
+    private function parseList($value): array
     {
-        $files = [
-            'product_images' => $this->clearDirectory(
-                Storage::disk('public')->path(ProductImageNaming::DIRECTORY),
-                ['.gitignore']
-            ),
-            'vendor_logos'   => $this->clearDirectory(public_path('uploads/vendors'), ['.gitignore']),
-            'user_avatars'   => $this->clearDirectory(public_path('uploads/users'), ['default.jpg', '.gitignore']),
-            'media_files'    => 0,
-        ];
-
-        foreach ($mediaToDelete as $media) {
-            $disk = $media->disk ?: 'public';
-
-            if (Storage::disk($disk)->deleteDirectory((string) $media->id)) {
-                $files['media_files']++;
-            }
-
-            if (!empty($media->conversions_disk) && $media->conversions_disk !== $disk) {
-                Storage::disk($media->conversions_disk)->deleteDirectory((string) $media->id);
-            }
-        }
-
-        $this->table(
-            ['Files', 'Deleted'],
-            collect($files)->map(function ($count, $group) {
-                return [$group, $count];
-            })->values()->all()
-        );
-    }
-
-    /**
-     * Recursively delete the contents of a directory while keeping the given root files.
-     */
-    private function clearDirectory(string $path, array $keepFiles = []): int
-    {
-        if (!File::isDirectory($path)) {
-            return 0;
-        }
-
-        $deleted = 0;
-
-        foreach (File::files($path) as $file) {
-            if (in_array($file->getFilename(), $keepFiles, true)) {
-                continue;
-            }
-
-            if (File::delete($file->getPathname())) {
-                $deleted++;
-            }
-        }
-
-        foreach (File::directories($path) as $directory) {
-            $deleted += $this->clearDirectory($directory);
-            File::deleteDirectory($directory);
-        }
-
-        return $deleted;
+        return collect(explode(',', (string) $value))
+            ->map(function ($item) {
+                return strtolower(trim($item));
+            })
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
     }
 }

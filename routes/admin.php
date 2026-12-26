@@ -166,6 +166,8 @@ Route::group(
                 Route::group(['prefix' => 'settings', 'as'=>'settings.'],function(){
                     Route::get('/edit', [SettingController::class, 'edit'])->name('edit');
                     Route::post('/edit', [SettingController::class, 'update'])->name('update');
+                    Route::post('/system-tools/reset', [SettingController::class, 'resetSystem'])->name('system-tools.reset');
+                    Route::post('/system-tools/dummy-data', [SettingController::class, 'generateDummyData'])->name('system-tools.dummy-data');
                 });
 
                 Route::group(['prefix' => 'profile', 'as'=>'profile.'],function(){
