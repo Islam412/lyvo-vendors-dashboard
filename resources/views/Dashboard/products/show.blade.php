@@ -379,6 +379,12 @@
                         </div>
                     @endif
 
+                    @if ($data->vendor_sku)
+                        <div class="mb-2">
+                            <strong>{{ trans('admin.Vendor SKU') }}:</strong> <span dir="ltr">{{ $data->vendor_sku }}</span>
+                        </div>
+                    @endif
+
                     @if ($data->external_id)
                         <div class="mb-2">
                             <strong>{{ trans('admin.External ID') }}:</strong> <span dir="ltr">{{ $data->external_id }}</span>

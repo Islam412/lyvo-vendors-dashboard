@@ -482,6 +482,9 @@
                                         @if ($product->sku)
                                             <span class="badge badge-light border product-sku-badge">{{ trans('admin.SKU') }}: {{ $product->sku }}</span>
                                         @endif
+                                        @if ($product->vendor_sku && $product->vendor_sku !== $product->sku)
+                                            <span class="badge badge-light border product-sku-badge">{{ trans('admin.Vendor SKU') }}: {{ $product->vendor_sku }}</span>
+                                        @endif
                                         @if ($product->collections->count())
                                             <span class="badge badge-light border" title="{{ trans('admin.Collections') }}">
                                                 <i class="fas fa-layer-group"></i>
@@ -599,7 +602,12 @@
                                                 @endif
                                             </td>
                                             <td>{{ $product->vendor ? $product->vendor->name : '' }}</td>
-                                            <td>{{ $product->sku }}</td>
+                                            <td>
+                                                {{ $product->sku }}
+                                                @if ($product->vendor_sku && $product->vendor_sku !== $product->sku)
+                                                    <div class="small text-muted">{{ trans('admin.Vendor SKU') }}: {{ $product->vendor_sku }}</div>
+                                                @endif
+                                            </td>
                                             <td>{{ number_format($product->price, 2) }}</td>
                                             <td>{!! $product->quantityBadge() !!}</td>
                                             <td>{!! $product->statusBadge() !!}</td>

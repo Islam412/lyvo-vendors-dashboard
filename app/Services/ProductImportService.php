@@ -23,7 +23,7 @@ class ProductImportService
      * Column headers matching the template_lyvo sheet format.
      */
     public const TEMPLATE_HEADERS = [
-        'productid', 'sku', 'name_en', 'name_ar', 'name_chin',
+        'productid', 'sku', 'vendor_sku', 'name_en', 'name_ar', 'name_chin',
         'description_en', 'description_ar', 'description_chin',
         'short_description_en', 'short_description_ar',
         'productavail', 'quantity', 'price', 'sale_price', 'has_sale',
@@ -40,7 +40,7 @@ class ProductImportService
      * Sample row values matching TEMPLATE_HEADERS order.
      */
     public const TEMPLATE_SAMPLE = [
-        '1001', 'SKU-1001', 'Sample product', 'منتج تجريبي', '',
+        '1001', 'SKU-1001', 'SKU-1001', 'Sample product', 'منتج تجريبي', '',
         'Product description', 'وصف المنتج', '',
         'Short description', 'وصف مختصر',
         'Active', '10', '99.99', '0.00', '0',
@@ -59,6 +59,7 @@ class ProductImportService
     private const EXTERNAL_ALIASES = [
         'external_id'        => ['productid', 'product_id', 'external_id'],
         'external_sku'       => ['sku', 'external_sku', 'productsku'],
+        'vendor_sku'         => ['vendor_sku', 'vendor sku', 'vendor-sku', 'vendorsku'],
         'title'              => ['name_en', 'title', 'name', 'productname'],
         'title_ar'           => ['name_ar', 'title_ar'],
         'description'        => ['description_en', 'description'],
@@ -186,6 +187,7 @@ class ProductImportService
             $validator = Validator::make($data, [
                 'sku'         => 'required|string|max:100',
                 'external_sku' => 'nullable|string|max:100',
+                'vendor_sku'  => 'nullable|string|max:100',
                 'title'       => 'required|string|max:1000',
                 'title_ar'    => 'nullable|string|max:1000',
                 'description' => 'nullable|string',
@@ -338,6 +340,7 @@ class ProductImportService
         $validator = Validator::make($data, [
             'sku'         => 'required|string|max:100',
             'external_sku' => 'nullable|string|max:100',
+            'vendor_sku'  => 'nullable|string|max:100',
             'title'       => 'required|string|max:1000',
             'title_ar'    => 'nullable|string|max:1000',
             'description' => 'nullable|string',
@@ -593,6 +596,13 @@ class ProductImportService
                 $vendorIds[$vendorId] = true;
             }
 
+            // Optional vendor SKU (the SKU known by the vendor/client).
+            $vendorSku = $data['vendor_sku'] !== null ? trim((string) $data['vendor_sku']) : '';
+
+            if ($vendorSku !== '' && mb_strlen($vendorSku, 'UTF-8') > 100) {
+                $addRowError($index, $rowNumber, trans('admin.The :field may not be greater than :max characters.', ['field' => 'vendor_sku', 'max' => 100]));
+            }
+
             // Optional leaf collection reference (refcollectionid).
             $collectionId = $data['collection_external_id'] ?? null;
 
@@ -770,6 +780,7 @@ class ProductImportService
         $validator = Validator::make($data, [
             'external_id'        => 'required|string|max:100',
             'external_sku'       => 'required|string|max:100',
+            'vendor_sku'         => 'nullable|string|max:100',
             'title'              => 'required|string|max:1000',
             'title_ar'           => 'nullable|string|max:1000',
             'description'        => 'nullable|string',
@@ -909,6 +920,7 @@ class ProductImportService
         $normalized = [
             'external_id'        => null,
             'external_sku'       => '',
+            'vendor_sku'         => null,
             'title'              => '',
             'title_ar'           => null,
             'description'        => null,
@@ -943,6 +955,10 @@ class ProductImportService
 
         $normalized['external_id'] = $this->nullIfBlank($normalized['external_id']);
         $normalized['external_sku'] = mb_strtoupper(trim((string) $normalized['external_sku']), 'UTF-8');
+        $normalized['vendor_sku'] = $this->nullIfBlank($normalized['vendor_sku']);
+        if ($normalized['vendor_sku'] !== null) {
+            $normalized['vendor_sku'] = mb_strtoupper(trim((string) $normalized['vendor_sku']), 'UTF-8');
+        }
         $normalized['title'] = trim((string) $normalized['title']);
         $normalized['title_ar'] = $this->nullIfBlank($normalized['title_ar']);
         $normalized['description'] = $this->nullIfBlank($normalized['description']);
@@ -991,6 +1007,9 @@ class ProductImportService
     private function saveExternalProduct(?Product $product, array $data, $vendorId, $userId)
     {
         return DB::transaction(function () use ($product, $data, $vendorId, $userId) {
+            $vendorSku = trim((string) ($data['vendor_sku'] ?? ''));
+            $existingSku = $product ? trim((string) $product->sku) : '';
+
             $attributes = [
                 'vendor_id'    => $vendorId,
                 'title'        => $data['title'],
@@ -1002,12 +1021,18 @@ class ProductImportService
                 'external_collection_id' => $data['collection_external_id'] ?? null,
             ];
 
+            if ($vendorSku !== '') {
+                $attributes['vendor_sku'] = $vendorSku;
+            } elseif (!$product) {
+                $attributes['vendor_sku'] = $data['external_sku'];
+            }
+
             if (($data['status'] ?? null) !== null) {
                 $attributes['status'] = (int) $data['status'];
             }
 
             if ($product) {
-                if (trim((string) $product->sku) === '') {
+                if ($existingSku === '') {
                     $attributes['sku'] = $data['external_sku'];
                 }
 
@@ -1092,6 +1117,17 @@ class ProductImportService
                 $attributes['external_sku'] = $externalSku;
             }
 
+            // The vendor SKU comes from the sheet's vendor_sku column when
+            // present. Older sheets/products fall back to the local SKU on
+            // export, so existing products are not flagged for a fallback fill.
+            $vendorSku = trim((string) ($data['vendor_sku'] ?? ''));
+
+            if ($vendorSku !== '') {
+                $attributes['vendor_sku'] = $vendorSku;
+            } elseif (!$product) {
+                $attributes['vendor_sku'] = $data['sku'];
+            }
+
             // Only overwrite the status when the row actually provides one.
             if (($data['status'] ?? null) !== null) {
                 $attributes['status'] = (int) $data['status'];
@@ -1161,6 +1197,7 @@ class ProductImportService
     {
         $map = [
             'sku'                    => 'sku',
+            'vendor_sku'             => 'sku',
             'title'                  => 'title',
             'description'            => 'description',
             'title_ar'               => 'title_ar',
@@ -1196,6 +1233,7 @@ class ProductImportService
         $row = $normalizedKeys;
 
         $aliases = [
+            'vendor_sku'  => ['vendor_sku', 'vendor sku', 'vendor-sku', 'vendorsku'],
             'sku'         => ['sku', 'code', 'product code', 'sku code', 'كود المنتج', 'رمز المنتج', 'الكود', 'كود'],
             'title'       => ['title', 'name', 'product name', 'name_en', 'اسم المنتج', 'العنوان', 'الاسم'],
             'title_ar'    => ['title_ar', 'title ar', 'name_ar', 'name ar', 'arabic title', 'arabic name', 'العنوان بالعربية', 'الاسم بالعربية', 'اسم المنتج بالعربية'],
@@ -1214,6 +1252,7 @@ class ProductImportService
         $normalized = [
             'sku'            => '',
             'external_sku'   => null,
+            'vendor_sku'     => null,
             'title'          => '',
             'title_ar'       => null,
             'description'    => null,
@@ -1250,6 +1289,10 @@ class ProductImportService
         $normalized['sku'] = mb_strtoupper(trim((string) $normalized['sku']), 'UTF-8');
         // Keep the SKU exactly as sent by the source system (before any local fallback).
         $normalized['external_sku'] = $normalized['sku'] === '' ? null : $normalized['sku'];
+        $normalized['vendor_sku'] = $this->nullIfBlank($normalized['vendor_sku'] ?? null);
+        if ($normalized['vendor_sku'] !== null) {
+            $normalized['vendor_sku'] = mb_strtoupper(trim((string) $normalized['vendor_sku']), 'UTF-8');
+        }
         $normalized['title'] = trim((string) $normalized['title']);
         $normalized['title_ar'] = $this->nullIfBlank($normalized['title_ar']);
         $normalized['description'] = $this->nullIfBlank($normalized['description']);

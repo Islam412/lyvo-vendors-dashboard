@@ -18,6 +18,16 @@
             ])
         </div>
 
+        <div class="col-lg-6">
+            @include('components.form.input', [
+                'class' => 'form-control',
+                'name' => 'vendor_sku',
+                'value' => old('vendor_sku', isset($data) ? $data->vendor_sku : ''),
+                'label' => trans('admin.Vendor SKU'),
+            ])
+            <small class="form-text text-muted">{{ trans('admin.Leave empty to use the same SKU.') }}</small>
+        </div>
+
         @if ($vendors->count())
             <div class="col-lg-6">
                 @include('components.form.select', [

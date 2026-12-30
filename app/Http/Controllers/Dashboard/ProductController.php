@@ -223,6 +223,9 @@ class ProductController extends Controller
                 'vendor_id'   => $vendorId,
                 'customer'    => $request->input('customer'),
                 'sku'         => $request->sku,
+                'vendor_sku'  => $request->filled('vendor_sku')
+                    ? mb_strtoupper(trim((string) $request->input('vendor_sku')), 'UTF-8')
+                    : $request->sku,
                 'title'       => $request->title,
                 'description' => $request->description,
                 'type'        => $request->input('type'),
@@ -513,7 +516,17 @@ class ProductController extends Controller
             $previousSku = $product->sku;
             $uploadBefore = $user->isVendor() ? $this->vendorUploadSnapshot($product) : null;
 
+            $previousVendorSku = $product->vendor_sku;
             $product->sku         = $request->sku;
+
+            if ($request->filled('vendor_sku')) {
+                $product->vendor_sku = mb_strtoupper(trim((string) $request->input('vendor_sku')), 'UTF-8');
+            } elseif (trim((string) $product->vendor_sku) === '' || (string) $previousVendorSku === (string) $previousSku) {
+                // Keep vendor_sku aligned with the local SKU unless it was
+                // explicitly set to a different value by an import/API.
+                $product->vendor_sku = $product->sku;
+            }
+
             $product->title       = $request->title;
             $product->description = $request->description;
             $product->price       = $request->price;

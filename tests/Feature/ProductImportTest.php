@@ -996,4 +996,109 @@ class ProductImportTest extends TestCase
             ->assertOk()
             ->assertSee(trans('admin.Import Products'));
     }
+
+    public function test_standard_import_persists_vendor_sku_and_falls_back_to_local_sku()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $this->actingAs($admin, 'user')
+            ->postJson(route('dashboard.products.import.store'), [
+                'vendor_id' => $vendor->id,
+                'rows'      => [
+                    [
+                        'productid'  => 'ext-vsku-1',
+                        'sku'        => 'EXT-VSKU-1',
+                        'vendor_sku' => 'LOCAL-VSKU-1',
+                        'title'      => 'Product with explicit vendor sku',
+                        'price'      => '15',
+                        'quantity'   => '3',
+                    ],
+                    [
+                        'sku'      => 'LOCAL-FALLBACK-1',
+                        'title'    => 'Product without vendor sku column',
+                        'price'    => '20',
+                        'quantity' => '2',
+                    ],
+                ],
+            ])
+            ->assertOk()
+            ->assertJson(['created' => 2, 'failed' => 0]);
+
+        $explicit = Product::where('sku', 'EXT-VSKU-1')->firstOrFail();
+        $this->assertSame('LOCAL-VSKU-1', $explicit->vendor_sku);
+        $this->assertSame('EXT-VSKU-1', $explicit->external_sku);
+
+        $fallback = Product::where('sku', 'LOCAL-FALLBACK-1')->firstOrFail();
+        $this->assertSame('LOCAL-FALLBACK-1', $fallback->vendor_sku);
+    }
+
+    public function test_product_creation_and_update_keep_vendor_sku_in_sync()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendor();
+
+        $this->actingAs($admin, 'user')
+            ->get(route('dashboard.products.create'))
+            ->assertOk()
+            ->assertSee('name="vendor_sku"', false)
+            ->assertSee(trans('admin.Vendor SKU'));
+
+        $this->actingAs($admin, 'user')
+            ->post(route('dashboard.products.store'), [
+                'vendor_id'  => $vendor->id,
+                'sku'        => 'CREATE-VSKU-1',
+                'vendor_sku' => 'vendor-create-1',
+                'title'      => 'Created product',
+                'price'      => 12,
+                'quantity'   => 4,
+            ])
+            ->assertRedirect(route('dashboard.products.index'));
+
+        $product = Product::where('sku', 'CREATE-VSKU-1')->firstOrFail();
+        $this->assertSame('VENDOR-CREATE-1', $product->vendor_sku);
+
+        // Leaving vendor_sku empty keeps it aligned with the local SKU.
+        $this->actingAs($admin, 'user')
+            ->post(route('dashboard.products.store'), [
+                'vendor_id' => $vendor->id,
+                'sku'       => 'CREATE-VSKU-2',
+                'title'     => 'Created product with fallback vendor sku',
+                'price'     => 10,
+                'quantity'  => 2,
+            ])
+            ->assertRedirect(route('dashboard.products.index'));
+
+        $fallback = Product::where('sku', 'CREATE-VSKU-2')->firstOrFail();
+        $this->assertSame('CREATE-VSKU-2', $fallback->vendor_sku);
+
+        $this->actingAs($admin, 'user')
+            ->get(route('dashboard.products.edit', $product->id))
+            ->assertOk()
+            ->assertSee('name="vendor_sku"', false)
+            ->assertSee('VENDOR-CREATE-1');
+
+        $this->actingAs($admin, 'user')
+            ->post(route('dashboard.products.update', $product->id), [
+                'vendor_id'   => $vendor->id,
+                'sku'         => 'UPDATE-VSKU-1',
+                'vendor_sku'  => 'update-vendor-sku-1',
+                'title'       => $product->title,
+                'description' => $product->description,
+                'price'       => $product->price,
+                'quantity'    => $product->quantity,
+                'status'      => $product->status,
+            ])
+            ->assertRedirect(route('dashboard.products.index'));
+
+        $product->refresh();
+        $this->assertSame('UPDATE-VSKU-1', $product->sku);
+        $this->assertSame('UPDATE-VENDOR-SKU-1', $product->vendor_sku);
+
+        $this->actingAs($admin, 'user')
+            ->get(route('dashboard.products.show', $product->id))
+            ->assertOk()
+            ->assertSee(trans('admin.Vendor SKU'))
+            ->assertSee('UPDATE-VENDOR-SKU-1');
+    }
 }

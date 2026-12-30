@@ -155,6 +155,10 @@ class ProductExternalUploadService
         $values = [
             'productid'          => (string) ($product->external_id ?? ''),
             'sku'                => (string) ($product->external_sku ?: ($product->sku ?? '')),
+            // SKU of the product as known by the vendor/client. The external
+            // system keeps its own SKU in `sku`; vendor_sku must stay the
+            // dashboard/vendor SKU for vendor-created and synced products alike.
+            'vendor_sku'         => (string) ($product->vendor_sku ?: ($product->sku ?? '')),
             'name_en'            => (string) ($product->title ?? ''),
             'name_ar'            => (string) ($translation->title ?? ''),
             'description_en'     => (string) ($product->description ?? ''),

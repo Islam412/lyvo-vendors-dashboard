@@ -27,6 +27,13 @@ class editRequest extends FormRequest
                 'sku' => mb_strtoupper(trim((string) $this->input('sku')), 'UTF-8'),
             ]);
         }
+
+        if ($this->has('vendor_sku')) {
+            $vendorSku = mb_strtoupper(trim((string) $this->input('vendor_sku')), 'UTF-8');
+            $this->merge([
+                'vendor_sku' => $vendorSku === '' ? null : $vendorSku,
+            ]);
+        }
     }
 
     /**
@@ -49,6 +56,7 @@ class editRequest extends FormRequest
                     ->where('vendor_id', $vendorId)
                     ->ignore($productId),
             ],
+            'vendor_sku'    => 'nullable|string|max:100',
             'title'         => 'required|string|max:1000',
             'title_ar'      => 'nullable|string|max:1000',
             'description'   => 'nullable|string',

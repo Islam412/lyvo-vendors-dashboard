@@ -140,6 +140,47 @@ class ExternalSyncTest extends TestCase
         return ProductImport::findOrFail($importId);
     }
 
+    public function test_external_products_sync_stores_vendor_sku_for_products_of_the_other_system()
+    {
+        Queue::fake();
+
+        $admin = $this->makeAdmin();
+        $this->makeVendorAccount();
+
+        $this->actingAs($admin, 'user')->postJson(route('dashboard.sync.vendors.import'), [
+            'rows' => [$this->vendorRows()],
+        ])->assertOk()->assertJson(['created' => 1]);
+
+        $response = $this->actingAs($admin, 'user')->postJson(route('dashboard.sync.products.start'), [
+            'file_name' => 'products.xlsx',
+            'rows'      => [
+                $this->productRow(['vendor_sku' => 'VENDOR-SKU-77']),
+            ],
+        ]);
+
+        $response->assertOk();
+        $this->runProductImport($response->json('import_id'));
+
+        $product = Product::where('external_id', '6af480ef3ed4b')->firstOrFail();
+        $this->assertSame('MEDI1000', $product->external_sku);
+        $this->assertSame('VENDOR-SKU-77', $product->vendor_sku);
+
+        // A later sync without the optional vendor_sku column keeps the stored value.
+        $next = $this->actingAs($admin, 'user')->postJson(route('dashboard.sync.products.start'), [
+            'file_name' => 'products.xlsx',
+            'rows'      => [
+                $this->productRow(['name_en' => 'Updated from external system']),
+            ],
+        ]);
+
+        $next->assertOk();
+        $this->runProductImport($next->json('import_id'));
+
+        $product->refresh();
+        $this->assertSame('VENDOR-SKU-77', $product->vendor_sku);
+        $this->assertSame('Updated from external system', $product->title);
+    }
+
     public function test_sync_page_is_available_for_admins_and_blocked_for_vendors()
     {
         $admin = $this->makeAdmin();

@@ -67,6 +67,7 @@ class ProductImportChange extends Model
             'title'        => 'Title',
             'description'  => 'Description',
             'sku'          => 'SKU',
+            'vendor_sku'   => 'Vendor SKU',
             'price'        => 'Price',
             'quantity'     => 'Quantity',
             'status'       => 'Status',

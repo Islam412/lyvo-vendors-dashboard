@@ -563,6 +563,8 @@ class ProductExternalUploadTest extends TestCase
         $sheet = $this->readSheetXml($response->getContent());
         $this->assertStringContainsString('Export pending product', $sheet);
         $this->assertStringContainsString('EXT-SKU-1', $sheet);
+        $this->assertStringContainsString('LOCAL-SKU-1', $sheet);
+        $this->assertStringContainsString('vendor_sku', $sheet);
         $this->assertStringContainsString('ext-export', $sheet);
         $this->assertStringContainsString('<v>42.5</v>', $sheet);
         $this->assertStringContainsString('129', $sheet);
@@ -583,5 +585,38 @@ class ProductExternalUploadTest extends TestCase
             ->get(route('dashboard.products.external-upload.export', ['ids' => (string) $pending->id]))
             ->assertOk()
             ->assertDontSee('Export pending product');
+    }
+
+    public function test_export_vendor_sku_for_external_system_and_locally_created_products()
+    {
+        $admin = $this->makeAdmin();
+        [, $vendor] = $this->makeVendorAccount();
+
+        $synced = $this->makeProduct($vendor, [
+            'external_id'  => 'main-product-1',
+            'external_sku' => 'MAIN-SKU-1',
+            'sku'          => 'VENDOR-SKU-1',
+            'vendor_sku'   => 'VENDOR-SKU-1',
+            'title'        => 'Synced product with vendor sku',
+        ]);
+
+        $local = $this->makeProduct($vendor, [
+            'sku'        => 'LOCAL-ONLY-SKU',
+            'vendor_sku' => 'LOCAL-ONLY-SKU',
+            'title'      => 'Locally created product',
+        ]);
+
+        $response = $this->actingAs($admin, 'user')
+            ->get(route('dashboard.products.external-upload.export', [
+                'ids' => $synced->id . ',' . $local->id,
+            ]));
+
+        $response->assertOk();
+        $sheet = $this->readSheetXml($response->getContent());
+
+        $this->assertStringContainsString('vendor_sku', $sheet);
+        $this->assertStringContainsString('MAIN-SKU-1', $sheet);
+        $this->assertStringContainsString('VENDOR-SKU-1', $sheet);
+        $this->assertStringContainsString('LOCAL-ONLY-SKU', $sheet);
     }
 }
